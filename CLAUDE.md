@@ -51,6 +51,14 @@ Ultra-premium dark: deep lacquered brown ombre background, smoked-glass panels, 
 - Exercise notes (2026-10-18): `notesHtml(ex, libId)` puts a dark Notes box at the bottom of every exercise page (workout overview, active sets, form page, Library, Progress exercise). Text lives on the exercise doc (`ex.note`, existing field), so it shows in every routine/workout using that exercise. `saveNote` keeps it in memory per key and `put`s 600 ms after typing stops (and on blur). On a Library page with no matching exercise yet, the first note creates one via `ensureLibEx`. The old header note toggle was removed.
 - Settings tab dot (`syncDot`): green = on GitHub, orange = waiting/offline, red = GitHub refused (token). Only shown when sync is connected.
 
+## Training plan (2026-12-05)
+- Fixed weekdays (`WEEK`), switched on by a one-tap button (`applyPlan`). Settings doc `plan` = `{ on, start, since, rids, before, made, days }`. Nothing is deleted: old routine contents are copied to `before`; Settings > Restore (`undoPlan`).
+- Routines Pull / Push / Mix from `PLAN_R` / `PX`. Item flags `pair`, `rest` (60 s), `cue:'heavy'`, `opt`, `tip`; pairs auto-alternate in `A.mark`. No quad or calf work (owner cycles); hip is recovering, so don't add exercises they didn't list.
+- Double progression (`nudgeFor`): +2.5 kg, hinge/hip thrust +5; dumbbells +2 (hinge +4). Deload every 5th plan week (one fewer set; ignored by the nudge). This replaces the older rotation-based Today plan while the plan is on.
+- Cardio types `walk`, `bike`, `sprint` (kind track/bike30/bike4, reps, secs), `long` in the `acts` log, with `rpe` 1-10.
+- Weekly checklist (12 units, resets Monday), daily ticks, minimum day, streak (Sundays never break it), missed lifts move to Tuesday/Saturday (`catchUps`). Test: `dev/test/run-plan.js` (add it to the test loop).
+- Open question: what goes in Thursday's "10 min back block" (currently just a tick).
+
 ## Rules for changes
 1. **Data safety first.** If you change the shape of stored data (sessions, routines, settings, body log), write a migration that converts the OLD shape when loaded, and test it against old-shaped data, not only empty data. Never drop fields the user already has.
 2. The owner's phone keeps data in Safari storage for the Home Screen app, mirrored to the private repo. Changing the app code never touches that data.
