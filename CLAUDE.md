@@ -21,7 +21,7 @@ Ultra-premium dark: deep lacquered brown ombre background, smoked-glass panels, 
 - `lib.js` — generated exercise library data. `images.js` — generated base64 exercise photos (`window.IMGDATA`). Don't hand-edit either.
 - `sw.js` — service worker (network first, falls back to cache, so the app works offline). Bump `CACHE` when you change the file list.
 - `manifest.webmanifest`, `icon-*.png` — install metadata.
-- `dev/test/*.js` — jsdom tests. Run: `cd dev && npm install && for t in run run-db run-scan run-local run-sync run-sound run-features; do node test/$t.js | tail -2; done`. Run `node --check` on the extracted script too. All must pass before pushing.
+- `dev/test/*.js` — jsdom tests. Run: `cd dev && npm install && for t in run run-db run-scan run-local run-sync run-sound run-features run-recover run-plan; do node test/$t.js | tail -2; done`. Run `node --check` on the extracted script too. All must pass before pushing.
 
 ## Architecture (index.html)
 - State object `state`; string-template `render()`; click delegation via `data-act` → `A.<action>`; `softRender()` avoids wiping inputs; `go(name, params)` switches views (see the switch in `render()`).
@@ -31,8 +31,8 @@ Ultra-premium dark: deep lacquered brown ombre background, smoked-glass panels, 
 - Body tab: manual report entry form, tap any metric or body part to open its history page (`metricView`). Photo import via Claude exists only in the old Claude-hosted copy; not available here.
 - Sounds (louder rebuild 2026-10-18, owner said they were too quiet / missing): `sfx(name)` Web Audio through a master gain + compressor; each note = sine + 2 soft overtones, pitched ~900-2300 Hz (loud on iPhone speaker), volumes 0.45-0.8. Events: start (workout), go (start exercise), set, skip, exercise (last set), rtick (rest 3-2-1), timer (rest over), finish, pr, hold tick/ten/switch/ring. Audio is unlocked on every touch and resumed on return to the app; `navigator.audioSession.type='ambient'` so it mixes with music. On/off in Settings (`settings.main.sound`).
 - Dumbbell weights (2026-10-18): the owner's gym has even 2 kg dumbbells (6, 8, 10...). `isDumbbell(exId)` (library equipment or name); the kg +/- snaps to the next even number, and the weight nudge suggests +2 kg. Other exercises keep 2.5 kg steps.
-- Routines seeded for the owner: "1 Push", "2 Pull", "3 Mix". Coach feature was removed (it needed a paid API key).
-- Home "Up next" (`upNextId`): the routine after the last finished one, in home-screen order. No calendar.
+- Owner's routines: Pull and Push (see Training plan below). Coach feature was removed (it needed a paid API key).
+- Home "Up next": see Training plan; `upNextId` / `planDays` rotation only applies to data without the Pull / Push setup.
 - Weight nudge (`nudgeFor`): if every set last time hit the top of the rep range, offer +2.5 kg with a one-tap button.
 - Live new best (`prCheck` in `A.mark`): beating every earlier finished session shows a top toast, `sfx('pr')`, and sets `set.pr` (optional field).
 - Finished workouts are editable from Progress › Workouts › Edit (stepper ctx `h`, changes only that set; can also delete the workout).
@@ -51,12 +51,15 @@ Ultra-premium dark: deep lacquered brown ombre background, smoked-glass panels, 
 - Exercise notes (2026-10-18): `notesHtml(ex, libId)` puts a dark Notes box at the bottom of every exercise page (workout overview, active sets, form page, Library, Progress exercise). Text lives on the exercise doc (`ex.note`, existing field), so it shows in every routine/workout using that exercise. `saveNote` keeps it in memory per key and `put`s 600 ms after typing stops (and on blur). On a Library page with no matching exercise yet, the first note creates one via `ensureLibEx`. The old header note toggle was removed.
 - Settings tab dot (`syncDot`): green = on GitHub, orange = waiting/offline, red = GitHub refused (token). Only shown when sync is connected.
 
-## Training plan (2026-12-05)
-- Fixed weekdays (`WEEK`), switched on by a one-tap button (`applyPlan`). Settings doc `plan` = `{ on, start, since, rids, before, made, days }`. Nothing is deleted: old routine contents are copied to `before`; Settings > Restore (`undoPlan`).
-- Routines Pull / Push / Mix from `PLAN_R` / `PX`. Item flags `pair`, `rest` (60 s), `cue:'heavy'`, `opt`, `tip`; pairs auto-alternate in `A.mark`. No quad or calf work (owner cycles); hip is recovering, so don't add exercises they didn't list.
-- Double progression (`nudgeFor`): +2.5 kg, hinge/hip thrust +5; dumbbells +2 (hinge +4). Deload every 5th plan week (one fewer set; ignored by the nudge). This replaces the older rotation-based Today plan while the plan is on.
-- Cardio types `walk`, `bike`, `sprint` (kind track/bike30/bike4, reps, secs), `long` in the `acts` log, with `rpe` 1-10.
-- Weekly checklist (12 units, resets Monday), daily ticks, minimum day, streak (Sundays never break it), missed lifts move to Tuesday/Saturday (`catchUps`). Test: `dev/test/run-plan.js` (add it to the test loop).
+## Training plan: Pull and Push (2026-12-05, replaces the Pull / Push / Mix fixed-weekday plan)
+- Two routines only, defined in `PAIR` (sets, rep range, rest seconds; sized for 40-45 min). Owner lifts Mon/Wed/Fri and alternates. Don't add exercises they didn't list.
+- `setupPair()` is a one-time switch for old data (settings doc `plan` gets `v:2`): reuses matching exercises (`pairExercise`) so history is kept, rewrites the old Pull/Push routines in place, removes Mix, keeps copies in `plan.archive` (and older `plan.before`). Sessions are never changed. It waits for the start-up GitHub pull. An empty phone is not filled in.
+- Suggestion = whichever of Pull / Push was not done last (`nextKind`; a workout with no done set does not count). Same on Today and Train.
+- Progression (`nudgeFor`): every set at the top of the range last time -> +2.5 kg, deadlifts +5; dumbbells +2 (deadlift +4). Back extension can start from 0 kg. Each exercise screen lists last session's weights and reps (`lastTimeText`).
+- Finish workout (`A.finish`): one tap, on every workout screen, no confirmation. Todo sets become `skipped` with `auto:true`; a paused workout ends at the pause. Summary has "Reopen" (6 h) and a one-tap optional 20 min incline walk (`A.walkLog`, in the `acts` log).
+- Owner wants it fast one-handed with no extra screens or prompts: start / next / jump open set logging directly; the overview is behind "Overview".
+- Weekly checklist (`plan.on`, turned on in Settings if never switched on): cardio days, daily ticks, minimum day, streak, deload every 5th week (asks deload or full at start). The old catch-up rule is gone.
+- Test: `dev/test/run-plan.js` (uses `dev/test/fixtures/v1-plan.json`, data from the previous version). Add it to the test loop.
 - Open question: what goes in Thursday's "10 min back block" (currently just a tick).
 
 ## Rules for changes

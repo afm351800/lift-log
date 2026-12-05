@@ -222,12 +222,12 @@ button.row{width:100%;text-align:left}
 .hst.todo{color:var(--muted)}
 .dock{background:linear-gradient(180deg,rgba(34,18,10,.92),rgba(14,7,3,.98));border-top:1px solid rgba(255,236,214,.16);padding-top:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .dock-in{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
-.dock-btns{display:flex;flex-wrap:wrap;gap:8px}.dock-btns .full{flex:1 0 100%}.dock-btns .grow1{flex:1}.bar-in.stackbar{flex-direction:column}.bar-row{display:flex;gap:10px}
+.dock-btns{display:flex;flex-wrap:wrap;gap:8px}.dock-btns .full{flex:1 0 100%}.dock-btns .grow1{flex:1;padding-left:8px;padding-right:8px;white-space:nowrap}.dock-btns .narrow{flex:0 0 58px;padding:0}.bar.solid{background:linear-gradient(to top,rgba(15,7,3,.98) 90%,transparent)}.bar-in.stackbar{flex-direction:column}.bar-row{display:flex;gap:10px}
 .live{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .live>div{background:rgba(18,9,5,.6);border:1px solid var(--line);border-radius:13px;padding:7px 10px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 .live .v{font-size:22px;font-weight:300;line-height:1.05;letter-spacing:-.01em}
 .live .l{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:500;margin-top:2px}
-.spacer{height:250px}
+.spacer{height:200px}
 
 /* rest timer */
 .rest{position:relative;width:100%;background:linear-gradient(180deg,#ff9448,#e4570f);color:var(--accent-ink);border-radius:16px;overflow:hidden;box-shadow:0 0 22px -4px rgba(255,106,20,.7)}
@@ -1393,10 +1393,9 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (!it.rest) h += '<div class="card"><div class="eyebrow" style="margin-bottom:8px">Rest between sets</div><div class="set-grid"><div>' + stepper('r:0:0:rest', restSecs(), 'seconds', 'r') + '</div></div></div>';
     h += notesHtml(exOf(it.exId));
     h += '</div>';
-    var back = '<button class="btn btn-ghost" data-act="prevEx"' + (s.idx === 0 ? ' disabled style="opacity:.4"' : '') + '>‹ Back</button>';
-    var nav = ni < 0
-      ? back + finishBtn((all ? 'btn-primary' : 'btn-ghost') + ' grow1')
-      : finishBtn('btn-ghost full') + back + '<button class="btn ' + (all ? 'btn-primary' : 'btn-ghost') + ' grow1" data-act="nextEx">Next exercise ›</button>';
+    var nav = '<button class="btn btn-ghost narrow" data-act="prevEx" aria-label="Previous exercise"' + (s.idx === 0 ? ' disabled style="opacity:.4"' : '') + '>‹</button>';
+    nav += finishBtn((all && ni < 0 ? 'btn-primary' : 'btn-ghost') + ' grow1');
+    if (ni >= 0) nav += '<button class="btn ' + (all ? 'btn-primary' : 'btn-ghost') + ' grow1" data-act="nextEx">Next ›</button>';
     return h + dock(s, nav);
   }
   function restBarHtml(s) {
@@ -1531,7 +1530,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     // The optional walk, one tap, right above Done.
     if (pairDoc() && liftKind(s) && dayStart(s.finishedAt) === dayStart(Date.now())) {
       var walked = actOn(dayStart(Date.now()), 'walk');
-      return h + '<div style="height:70px"></div><div class="bar"><div class="bar-in stackbar"><button class="btn btn-start wide" data-act="walkLog"' + (walked ? ' disabled' : '') + '>' + (walked ? 'Incline walk, 20 min ✓' : '+ Incline walk, 20 min (optional)') + '</button><div class="bar-row">' + foot + '</div></div></div><div class="spacer"></div>';
+      return h + '<div style="height:70px"></div><div class="bar solid"><div class="bar-in stackbar"><button class="btn btn-start wide" data-act="walkLog"' + (walked ? ' disabled' : '') + '>' + (walked ? 'Incline walk, 20 min ✓' : '+ Incline walk, 20 min (optional)') + '</button><div class="bar-row">' + foot + '</div></div></div><div class="spacer"></div>';
     }
     return h + bar(foot);
   }
@@ -2802,7 +2801,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
       h += '<h2 class="display">' + esc(q.s.routineName) + ' done ✓</h2>' + (r ? '<div class="why">Next lift: ' + esc(r.name) + '.</div>' : '');
     } else if (r) {
       h += '<h2 class="display">' + esc(r.name) + '</h2><div class="rmeta num" style="margin-top:4px">' + r.items.length + ' exercises · about ' + estMin(r) + ' min</div>' +
-        '<div class="why">' + (last ? 'Last lift: ' + esc(last.routineName) + ', ' + esc(fmtDateLong(last.finishedAt)) + '.' : 'Your first one.') + '</div>' +
+        '<div class="why">' + (last ? 'Last lift: ' + esc(last.routineName) + ', ' + esc(fmtDateLong(last.finishedAt)) + '.' : 'Pull and Push take turns.') + '</div>' +
         (act || !r.items.length ? '' : '<div class="ractions"><button class="btn btn-start" data-act="start" data-id="' + esc(r.id) + '">Start</button><button class="btn btn-ghost" data-act="go" data-to="routine" data-id="' + esc(r.id) + '">View</button></div>');
     }
     if (w.walk || q.s) rows += tickRow(actOn(day, 'walk'), CARD_NAME.walk, 'Optional, after lifting', actOn(day, 'walk') ? '' : '<button class="btn btn-ghost sm" data-act="walkLog">Log</button>');
