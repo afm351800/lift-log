@@ -154,6 +154,19 @@ const PULL = '4x6-8 4x5-6 3x6-8 3x8-10 3x10-12', PUSH = '4x4-5 3x6-8 3x5-6 3x5-5
   t = await boot(mon, {});
   ok(!t.db().routines && !(t.db().settings || {}).plan, 'empty phone is not filled in');
 
+  // progression: top of the range on every set -> +2.5, deadlift +5, dumbbells +2, back extension can start from body weight
+  const base = (await boot(mon, oldData(mon))).db(), pid = base.settings.plan.rids;
+  const hist = (rid, rows, when) => ({ routineId: rid, routineName: 'x', startedAt: when - 1000, finishedAt: when, idx: 0, items: rows.map(([i, kg, reps]) => { const it = base.routines[rid].items[i]; return { exId: it.exId, name: base.exercises[it.exId].name, muscle: 'Back', mode: 'reps', sets: reps.map((r) => ({ kg, reps: r, tMin: it.sets[0].reps, tMax: it.sets[0].repsMax, secs: 0, status: r ? 'done' : 'skipped' })) }; }) });
+  base.sessions = { h1: hist(pid.pull, [[0, 55, [8, 8, 8, 8]], [1, 70, [6, 6, 6, 6]], [2, 50, [8, 8, 7]], [3, 0, [10, 10, 10]], [4, 30, [12, 12, 0]]], mon - 4e8), h2: hist(pid.push, [[1, 22, [8, 8, 8]]], mon - 2e8) };
+  const see = async (rid, i) => { const x = await boot(mon, JSON.parse(JSON.stringify(base))); x.act('tab', { to: 'home' }); x.act('start', { id: rid }); if (i) { x.act('exlist'); x.act('jump', { i }); } return x; };
+  let x = await see(pid.pull, 0);
+  ok(/Use 57\.5 kg/.test(x.txt()) && /Last time, [A-Z][a-z]+.*: 55 kg x 8, 8, 8, 8/.test(x.txt()), 'lat pulldown: +2.5 and last session shown');
+  x = await see(pid.pull, 1); ok(/Use 75 kg/.test(x.txt()), 'deadlift +5');
+  x = await see(pid.pull, 2); ok(!/Use /.test(x.txt()) && /50 kg x 8, 8, 7/.test(x.txt()), 'no suggestion when one set is short');
+  x = await see(pid.pull, 3); ok(/Use 2\.5 kg/.test(x.txt()), 'back extension at body weight suggests adding 2.5');
+  x = await see(pid.pull, 4); ok(!/Use /.test(x.txt()), 'no suggestion when a set was skipped');
+  x = await see(pid.push, 1); ok(/Use 24 kg/.test(x.txt()), 'dumbbells go up in 2s');
+
   console.log(fail.length ? fail.length + ' FAILED' : 'ALL PASSED');
   process.exit(fail.length ? 1 : 0);
 })().catch((e) => { console.log(e.stack); process.exit(1); });

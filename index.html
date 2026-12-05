@@ -15,7 +15,7 @@
 .row.task{width:100%;text-align:left;min-height:50px}.task .box{flex:none;width:26px;height:26px;border-radius:9px;border:1px solid rgba(240,222,200,.35);display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--accent-ink)}
 .task.ok .box{background:var(--accent-soft);border-color:transparent}
 .prog{height:6px;border-radius:99px;background:rgba(255,235,210,.1);margin:10px 0;overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
-.wkcount{font-weight:600}.eyebrow.subhead{margin-top:14px}.lab{color:var(--muted);margin-right:8px}.cue{color:var(--accent-soft);font-size:14px;line-height:1.4;margin-top:6px}
+.wkcount{font-weight:600}.eyebrow.subhead{margin-top:14px}.lab{color:var(--muted);margin-right:8px}.lasttime{font-size:14px;line-height:1.4;margin-top:6px}.cue{color:var(--accent-soft);font-size:14px;line-height:1.4;margin-top:6px}
 </style>
 <title>Lift Log</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1260,7 +1260,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     return 'Target ' + rr({ reps: st.tMin, repsMax: st.tMax }) + ' reps';
   }
   // Double progression: every set last time hit the top of the rep range -> suggest more weight, applied with one tap.
-  // +2.5 kg, or +5 kg for hinges and hip thrusts. Dumbbells at this gym come in 2 kg steps, so +2 (+4 for dumbbell hinges). Deload workouts are ignored.
+  // +2.5 kg, or +5 kg for deadlifts. Dumbbells at this gym come in 2 kg steps, so +2 (+4 for dumbbell deadlifts). Deload workouts are ignored.
   function nudgeFor(it) {
     if (it.mode === 'time') return null;
     var cur = activeSession(); if (cur && cur.deload) return null;
@@ -1272,8 +1272,9 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (!allTop) return null;
     var kg = Math.max.apply(null, last.sets.map(function (x) { return x.kg || 0; }));
     var name = (exOf(it.exId) || it).name || '';
-    if (!(kg > 0) && !/pull-?ups?\b|chin-?ups?\b|\bdips\b/i.test(name)) return null;
-    var hinge = /deadlift|hip thrust|good ?morning/i.test(name), db = isDumbbell(it.exId);
+    // Body-weight moves can start from 0 kg: the suggestion is then to add some.
+    if (!(kg > 0) && !/pull-?ups?\b|chin-?ups?\b|\bdips\b|back extension|hyper-?extension/i.test(name)) return null;
+    var hinge = /deadlift|\brdl\b/i.test(name), db = isDumbbell(it.exId);
     var next = db ? Math.floor(kg / 2) * 2 + (hinge ? 4 : 2) : Math.round((kg + (hinge ? 5 : 2.5)) * 100) / 100;
     var todo = it.sets.filter(function (x) { return x.status === 'todo'; });
     if (!todo.length || todo.every(function (x) { return (x.kg || 0) >= next; })) return null;
@@ -1316,7 +1317,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     var hist = history(it.exId);
     var h = '<header class="top"><button class="link" data-act="quitAsk">‹ Exit</button><div class="eyebrow">Exercise ' + (s.idx + 1) + ' of ' + s.items.length + '</div>' +
       '<span></span></header>';
-    h += exHeadHtml(it, itemNotes(s, s.idx));
+    h += exHeadHtml(it, lastTimeHtml(it.exId) + itemNotes(s, s.idx));
     h += '<div class="stack">';
     h += '<button class="btn btn-ghost wide" data-act="exlist">Choose another exercise ▾</button>';
     h += nudgeHtml(it);
@@ -1347,6 +1348,17 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     return -1;
   }
 
+  // "Last time, Wed 2 Dec: 60 kg x 8, 8, 7" (weights listed set by set when they differ).
+  function lastTimeText(exId) {
+    var last = lastSessionItem(exId); if (!last) return '';
+    var when = D('sessions').find(function (s) { return s.items.indexOf(last) >= 0; });
+    var done = last.sets.filter(function (x) { return x.status === 'done'; }), body;
+    if (last.mode === 'time') body = done.map(function (x) { return x.secs + ' s'; }).join(', ');
+    else if (done.every(function (x) { return x.kg === done[0].kg; })) body = kgText(done[0].kg || 0) + ' kg x ' + done.map(function (x) { return x.reps; }).join(', ');
+    else body = done.map(function (x) { return kgText(x.kg || 0) + ' kg x ' + x.reps; }).join(', ');
+    return 'Last time' + (when ? ', ' + fmtDateLong(when.finishedAt) : '') + ': ' + body;
+  }
+  function lastTimeHtml(exId) { var t = lastTimeText(exId); return t ? '<div class="muted num lasttime">' + esc(t) + '</div>' : ''; }
   function prevSetText(last, j) {
     var x = last && last.sets[j]; if (!x || x.status !== 'done') return '';
     return 'Last time ' + (last.mode === 'time' ? x.secs + ' s' : kgText(x.kg) + ' kg x ' + x.reps);
@@ -1354,16 +1366,10 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   function activeView(s) {
     var it = s.items[s.idx];
     var last = lastSessionItem(it.exId);
-    var lastTxt = '';
-    if (last) {
-      var done = last.sets.filter(function (x) { return x.status === 'done'; });
-      var b = done.reduce(function (a, c) { return (last.mode === 'time' ? c.secs > a.secs : c.kg > a.kg) ? c : a; });
-      lastTxt = last.mode === 'time' ? b.secs + ' s' : kgText(b.kg) + ' kg x ' + b.reps;
-    }
     var ni = nextIdx(s);
     var all = it.sets.every(function (x) { return x.status !== 'todo'; });
     var h = '<header class="top"><button class="link" data-act="toPre">‹ Overview</button><div class="eyebrow">Exercise ' + (s.idx + 1) + ' of ' + s.items.length + '</div><button class="link" data-act="quitAsk">Exit</button></header>';
-    h += exHeadHtml(it, (lastTxt ? '<div class="muted num">Last time best: ' + esc(lastTxt) + '</div>' : '') + itemNotes(s, s.idx));
+    h += exHeadHtml(it, lastTimeHtml(it.exId) + itemNotes(s, s.idx));
     h += '<div class="stack">';
     h += nudgeHtml(it);
     it.sets.forEach(function (st, j) {
