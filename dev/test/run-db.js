@@ -68,7 +68,6 @@ const ok = (c, m) => { if (!c) fail.push(m); else console.log('ok  ', m); };
 
   click(d.querySelector('[data-act="mark"][data-j="1"][data-s="done"]'));
   click(d.querySelector('[data-act="restSkip"]'));
-  click(d.querySelector('[data-act="finishAsk"]'));
   click(d.querySelector('[data-act="finish"]'));
   await sleep(80);
   ok(!!store[sess[0]].finishedAt, 'finished session saved');

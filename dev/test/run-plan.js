@@ -108,8 +108,6 @@ const PULL = '4x6-8 4x5-6 3x6-8 3x8-10 3x10-12', PUSH = '4x4-5 3x6-8 3x5-6 3x5-5
     if (x.$('[data-act="startEx"]')) x.act('startEx');
     x.act('mark', { j: 0, s: 'done' });
     x.act('quitAsk'); x.act('pause'); x.act('tab', { to: 'today' }); x.act('resume');
-    if (x.$('[data-act="finishAsk"]')) x.act('finishAsk');
-    if (!x.$('[data-act="finish"]')) { for (let n = 0; n < 99 && !x.$('[data-act="finishAsk"]'); n++) { if (x.$('[data-act="startEx"]')) x.act('startEx'); const b = x.$('.set.st-todo [data-act="mark"][data-s="done"]'); if (b) press(x, b); else x.act('nextEx'); } x.act('finishAsk'); }
     x.act('finish'); await sleep(60);
     return { name, store: x.db(), x };
   };
@@ -166,6 +164,33 @@ const PULL = '4x6-8 4x5-6 3x6-8 3x8-10 3x10-12', PUSH = '4x4-5 3x6-8 3x5-6 3x5-5
   x = await see(pid.pull, 3); ok(/Use 2\.5 kg/.test(x.txt()), 'back extension at body weight suggests adding 2.5');
   x = await see(pid.pull, 4); ok(!/Use /.test(x.txt()), 'no suggestion when a set was skipped');
   x = await see(pid.push, 1); ok(/Use 24 kg/.test(x.txt()), 'dumbbells go up in 2s');
+
+  // quitting early: one tap, no questions, everything logged is kept, the rest is skipped
+  x = await see(pid.pull, 0);
+  if (x.$('[data-act="startEx"]')) x.act('startEx');
+  x.act('mark', { j: 0, s: 'done' }); x.act('mark', { j: 1, s: 'done' });
+  ok(x.$$('.dock [data-act="finish"]').length === 1, 'one Finish workout button while other exercises remain');
+  x.act('finish'); await sleep(60);
+  const cur = () => Object.values(x.db().sessions).sort((a, b) => b.startedAt - a.startedAt)[0];
+  let q = cur();
+  ok(!x.$('.sheet') && /Workout complete/.test(x.txt()), 'no question, straight to summary');
+  ok(q.finishedAt && q.items[0].sets.map((y) => y.status).join() === 'done,done,skipped,skipped' && q.items.slice(1).every((i) => i.sets.every((y) => y.status === 'skipped')), 'logged sets kept, rest skipped');
+  ok(/Skipped/.test(x.txt()) && /2 skipped/.test(x.txt()), 'summary says what was skipped');
+  x.act('walkLog'); await sleep(40);
+  const log = x.db().settings.acts.log;
+  ok(log.length === 1 && log[0].t === 'walk' && log[0].min === 20 && !x.$('.sheet'), 'walk logged in one tap');
+  ok(x.$('[data-act="walkLog"]').disabled, 'cannot double-log the walk');
+  x.act('reopen', { id: Object.keys(x.db().sessions).find((k) => x.db().sessions[k].startedAt === q.startedAt) }); await sleep(40);
+  q = cur();
+  ok(!q.finishedAt && q.items[0].sets.map((y) => y.status).join() === 'done,done,todo,todo', 'an accidental finish can be reopened');
+  // from the home screen on a paused workout: time stops at the pause
+  x.act('quitAsk'); x.act('pause'); await sleep(30); const pausedAt = cur().pausedAt; await sleep(1100);
+  x.act('tab', { to: 'today' }); x.act('finish'); await sleep(60);
+  ok(cur().finishedAt === pausedAt, 'finishing a paused workout keeps the time at the pause');
+  // finishing with nothing logged is saved but does not flip the suggestion
+  x = await see(pid.pull, 0); x.act('finish'); await sleep(40); x.act('go', { to: 'today' });
+  ok(x.$('.hero h2').textContent === 'Pull', 'an empty workout does not count as done (last logged was Push)');
+  ok(!x.errors.length, 'no errors ' + x.errors.join(';'));
 
   console.log(fail.length ? fail.length + ' FAILED' : 'ALL PASSED');
   process.exit(fail.length ? 1 : 0);

@@ -99,9 +99,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(/seconds/i.test($('#app').textContent), 'timed exercise shows seconds field');
   act('mark', { j: 0, s: 'done' });
   act('restSkip');
-  // finish with 1 pending
-  act('finishAsk');
-  ok(/1 set is not marked/.test($('#app').textContent), 'finish warns about pending set');
+  // one tap finishes with 1 set pending, no questions
   act('finish');
   ok(/Workout complete/.test($('#app').textContent), 'summary screen shown');
   ok(/7\/8/.test($('#app').textContent), 'summary sets count: ' + ($('.stats') && $('.stats').textContent));

@@ -35,7 +35,7 @@ const finishAll = () => {
     act('jump', { i }); act('startEx');
     $$('.set').forEach((el, j) => { if (!/Done/.test(el.querySelector('.set-s').textContent)) act('mark', { j, s: 'done' }); });
   }
-  act('finishAsk'); act('finish');
+  act('finish');
 };
 const nextCard = () => { const c = $('.rcard.next'); return c ? c.querySelector('.rname').textContent : ''; };
 

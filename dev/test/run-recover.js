@@ -46,7 +46,7 @@ const rowVal = (m) => { const r = $(`.covrow[data-m="${m}"]`); return r ? r.quer
     act('jump', { i }); act('startEx');
     $$('.set').forEach((el, j) => { if (!/Done/.test(el.querySelector('.set-s').textContent)) act('mark', { j, s: 'done' }); });
   }
-  act('finishAsk'); act('finish');
+  act('finish');
   act('go', { to: 'today' }); act('tab', { to: 'recover' });
 
   ok(rowVal('chest') === '3', 'chest shows 3 sets a week: ' + rowVal('chest'));

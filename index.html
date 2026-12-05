@@ -222,12 +222,12 @@ button.row{width:100%;text-align:left}
 .hst.todo{color:var(--muted)}
 .dock{background:linear-gradient(180deg,rgba(34,18,10,.92),rgba(14,7,3,.98));border-top:1px solid rgba(255,236,214,.16);padding-top:8px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .dock-in{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
-.dock-btns{display:flex;gap:10px}
+.dock-btns{display:flex;flex-wrap:wrap;gap:8px}.dock-btns .full{flex:1 0 100%}.dock-btns .grow1{flex:1}.bar-in.stackbar{flex-direction:column}.bar-row{display:flex;gap:10px}
 .live{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .live>div{background:rgba(18,9,5,.6);border:1px solid var(--line);border-radius:13px;padding:7px 10px;min-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 .live .v{font-size:22px;font-weight:300;line-height:1.05;letter-spacing:-.01em}
 .live .l{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:500;margin-top:2px}
-.spacer{height:190px}
+.spacer{height:250px}
 
 /* rest timer */
 .rest{position:relative;width:100%;background:linear-gradient(180deg,#ff9448,#e4570f);color:var(--accent-ink);border-radius:16px;overflow:hidden;box-shadow:0 0 22px -4px rgba(255,106,20,.7)}
@@ -1091,6 +1091,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     t.insertAdjacentHTML('beforeend', syncDot());
   }
   function bar(inner) { return '<div class="bar"><div class="bar-in">' + inner + '</div></div>'; }
+  function finishBtn(cls) { return '<button class="btn ' + cls + '" data-act="finish">Finish workout</button>'; }
   function liveHtml(s) {
     var ms = workMs(s);
     return '<div class="live" aria-label="Workout totals">' +
@@ -1118,7 +1119,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
       h += '<section class="card" style="border-color:var(--accent)"><div class="eyebrow" style="color:var(--accent)">Workout in progress</div>' +
         '<h2 class="display" style="margin:6px 0 4px">' + esc(act.routineName) + '</h2>' +
         '<div class="muted">Exercise ' + (act.idx + 1) + ' of ' + act.items.length + '</div>' +
-        '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button><button class="btn btn-ghost" data-act="discardAsk">Discard</button></div></section>';
+        '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button>' + finishBtn('btn-ghost') + '</div><button class="link" data-act="discardAsk">Discard</button></section>';
     }
     // Up next follows the Today plan (what is fresh), falling back to plain rotation.
     var nx = ''; if (pairDoc()) nx = pairDoc().rids[nextKind()];
@@ -1336,7 +1337,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     h += '</section>';
     h += notesHtml(ex);
     h += '</div>';
-    return h + dock(s, '<button class="btn btn-primary wide" data-act="startEx">Start exercise</button>');
+    return h + dock(s, finishBtn('btn-ghost full') + '<button class="btn btn-primary wide" data-act="startEx">Start exercise</button>');
   }
 
   function nextIdx(s) {
@@ -1392,10 +1393,10 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (!it.rest) h += '<div class="card"><div class="eyebrow" style="margin-bottom:8px">Rest between sets</div><div class="set-grid"><div>' + stepper('r:0:0:rest', restSecs(), 'seconds', 'r') + '</div></div></div>';
     h += notesHtml(exOf(it.exId));
     h += '</div>';
-    var nav = '<button class="btn btn-ghost" data-act="prevEx"' + (s.idx === 0 ? ' disabled style="opacity:.4"' : '') + '>‹ Back</button>';
-    nav += ni < 0
-      ? '<button class="btn ' + (all ? 'btn-primary' : 'btn-ghost') + '" style="flex:1" data-act="finishAsk">Finish workout</button>'
-      : '<button class="btn ' + (all ? 'btn-primary' : 'btn-ghost') + '" style="flex:1" data-act="nextEx">Next exercise ›</button>';
+    var back = '<button class="btn btn-ghost" data-act="prevEx"' + (s.idx === 0 ? ' disabled style="opacity:.4"' : '') + '>‹ Back</button>';
+    var nav = ni < 0
+      ? back + finishBtn((all ? 'btn-primary' : 'btn-ghost') + ' grow1')
+      : finishBtn('btn-ghost full') + back + '<button class="btn ' + (all ? 'btn-primary' : 'btn-ghost') + ' grow1" data-act="nextEx">Next exercise ›</button>';
     return h + dock(s, nav);
   }
   function restBarHtml(s) {
@@ -1520,10 +1521,19 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     }
     h += '<div class="card" style="margin-top:14px"><div class="rows">' + s.items.map(function (it) {
       var d = it.sets.filter(function (x) { return x.status === 'done'; });
-      return '<div class="row"><span class="mdot" style="background:' + mcol(it.muscle) + '"></span><div class="grow"><div class="nm">' + esc(it.name) + '</div><div class="sub num">' + (d.length ? esc(d.map(function (x) { return it.mode === 'time' ? x.secs + ' s' : kgText(x.kg) + 'x' + x.reps; }).join('  ')) : 'Not done') + '</div></div></div>';
+      var sk = it.sets.length - d.length;
+      var line = d.map(function (x) { return it.mode === 'time' ? x.secs + ' s' : kgText(x.kg) + 'x' + x.reps; }).join('  ');
+      return '<div class="row"><span class="mdot" style="background:' + mcol(it.muscle) + '"></span><div class="grow"><div class="nm">' + esc(it.name) + '</div><div class="sub num">' + esc(!d.length ? 'Skipped' : line + (sk ? ' · ' + sk + ' skipped' : '')) + '</div></div></div>';
     }).join('') + '</div></div>';
-    if (isPlanRoutine(s.routineId) && !actOn(dayStart(Date.now()), 'walk')) h += '<div class="card" style="margin-top:14px"><div class="eyebrow">Next</div><div class="why">20 min incline walk, 5–5.5 km/h at 10–12%.</div><button class="btn btn-start wide" data-act="lgOpen" data-k="walk">Log the walk</button></div>';
-    return h + bar('<button class="btn btn-ghost" data-act="share" data-id="' + esc(s.id) + '">Share</button><button class="btn btn-primary" style="flex:1" data-act="go" data-to="today">Done</button>');
+    var recent = Date.now() - s.finishedAt < 6 * 3600000;
+    if (recent && !activeSession() && s.items.some(function (it) { return it.sets.some(function (x) { return x.auto; }); })) h += '<div style="display:flex;justify-content:center;margin-top:8px"><button class="link" data-act="reopen" data-id="' + esc(s.id) + '">Finished by mistake? Reopen</button></div>';
+    var foot = '<button class="btn btn-ghost" data-act="share" data-id="' + esc(s.id) + '">Share</button><button class="btn btn-primary" style="flex:1" data-act="go" data-to="today">Done</button>';
+    // The optional walk, one tap, right above Done.
+    if (pairDoc() && liftKind(s) && dayStart(s.finishedAt) === dayStart(Date.now())) {
+      var walked = actOn(dayStart(Date.now()), 'walk');
+      return h + '<div style="height:70px"></div><div class="bar"><div class="bar-in stackbar"><button class="btn btn-start wide" data-act="walkLog"' + (walked ? ' disabled' : '') + '>' + (walked ? 'Incline walk, 20 min ✓' : '+ Incline walk, 20 min (optional)') + '</button><div class="bar-row">' + foot + '</div></div></div><div class="spacer"></div>';
+    }
+    return h + bar(foot);
   }
 
   function progressView() {
@@ -2254,12 +2264,8 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
       title = 'Deload week'; body = 'Same weights, one fewer set on each exercise.';
       btns = '<button class="btn btn-primary" data-act="startDeload" data-id="' + esc(sh.id) + '">Start deload</button><button class="btn btn-ghost" data-act="startFull" data-id="' + esc(sh.id) + '">Full workout</button>';
     } else if (sh.type === 'quit') {
-      title = 'Leave workout?'; body = 'Pause keeps your progress. You can resume from the home screen.';
-      btns = '<button class="btn btn-primary" data-act="pause">Pause and leave</button><button class="btn btn-danger" data-act="discard">Discard workout</button><button class="btn btn-ghost" data-act="closeSheet">Keep going</button>';
-    } else if (sh.type === 'finish') {
-      title = 'Finish workout?';
-      body = sh.pending ? sh.pending + ' set' + (sh.pending === 1 ? ' is' : 's are') + ' not marked yet. They will be saved as not done.' : 'All sets are marked. Save this workout to your history.';
-      btns = '<button class="btn btn-primary" data-act="finish">Finish and save</button><button class="btn btn-ghost" data-act="closeSheet">Keep going</button>';
+      title = 'Leave workout?'; body = 'Finish saves what you logged. Pause keeps the workout open.';
+      btns = '<button class="btn btn-primary" data-act="finish">Finish workout</button><button class="btn btn-ghost" data-act="pause">Pause and leave</button><button class="btn btn-danger" data-act="discard">Discard workout</button><button class="btn btn-ghost" data-act="closeSheet">Keep going</button>';
     } else if (sh.type === 'addTo') {
       var lx = LIBBY[sh.lib];
       title = 'Add to routine'; body = lx ? lx.n : '';
@@ -2630,7 +2636,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     ] }
   ];
   var WEEK = { 1: { lift: 1, walk: 1 }, 2: { cardio: 'bike' }, 3: { lift: 1, walk: 1 }, 4: { cardio: 'sprint', back: 1 }, 5: { lift: 1, walk: 1 }, 6: { cardio: 'long' }, 0: { mob: 1 } };
-  var CARD_NAME = { walk: '20 min incline walk', bike: 'Easy bike, 30 min', sprint: 'Sprints / intervals', long: 'Long easy outing, 45–60 min' };
+  var CARD_NAME = { walk: 'Incline walk, 20 min', bike: 'Easy bike, 30 min', sprint: 'Sprints / intervals', long: 'Long easy outing, 45–60 min' };
   var MIN_ITEMS = [['m1', '20 min walk'], ['m2', 'Push-ups 5 x 10'], ['m3', 'Superman 3 x 30 s'], ['m4', 'Prone Y-T-W 3 x 8']];
   var DAILY = [['move', 'Move before 1 pm'], ['light', '10 min daylight walk'], ['protein', 'Hit protein'], ['bed', 'In bed by 11']];
   function planRaw() { return byId('settings', 'plan') || null; }
@@ -2799,7 +2805,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
         '<div class="why">' + (last ? 'Last lift: ' + esc(last.routineName) + ', ' + esc(fmtDateLong(last.finishedAt)) + '.' : 'Your first one.') + '</div>' +
         (act || !r.items.length ? '' : '<div class="ractions"><button class="btn btn-start" data-act="start" data-id="' + esc(r.id) + '">Start</button><button class="btn btn-ghost" data-act="go" data-to="routine" data-id="' + esc(r.id) + '">View</button></div>');
     }
-    if (w.walk || q.s) rows += tickRow(actOn(day, 'walk'), CARD_NAME.walk, 'Optional, after lifting', actOn(day, 'walk') ? '' : logBtn('walk'));
+    if (w.walk || q.s) rows += tickRow(actOn(day, 'walk'), CARD_NAME.walk, 'Optional, after lifting', actOn(day, 'walk') ? '' : '<button class="btn btn-ghost sm" data-act="walkLog">Log</button>');
     if (on && w.cardio) rows += tickRow(actOn(day, w.cardio), CARD_NAME[w.cardio], w.cardio === 'sprint' ? esc(sprintPlan()) : w.cardio === 'long' ? 'Outdoors' : 'Easy pace', actOn(day, w.cardio) ? '' : logBtn(w.cardio));
     if (on && w.back) rows += tickBtn(dayTicks(day).back, '10 min back block', 'back', day);
     if (on && w.mob) rows += tickBtn(dayTicks(day).mob, '10 min mobility', 'mob', day);
@@ -2866,7 +2872,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (act) {
       h += '<section class="card" style="border-color:var(--accent)"><div class="eyebrow" style="color:var(--accent)">Workout in progress</div>' +
         '<h2 class="display" style="margin:6px 0 4px">' + esc(act.routineName) + '</h2><div class="muted">Exercise ' + (act.idx + 1) + ' of ' + act.items.length + '</div>' +
-        '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button><button class="btn btn-ghost" data-act="discardAsk">Discard</button></div></section>';
+        '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button>' + finishBtn('btn-ghost') + '</div><button class="link" data-act="discardAsk">Discard</button></section>';
     }
     var fixed = !!pairDoc();
     if (fixed) { h += planHeroHtml(act) + (planDoc() ? checklistHtml() : ''); }
@@ -3854,23 +3860,35 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     jump: function (d) { var s = activeSession(); s.idx = +d.i; s.stage = 'pre'; put('sessions', s); state.noteOpen = false; state.sheet = null; render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } },
     nextEx: function () {
       var s = activeSession(), n = nextIdx(s);
-      if (n < 0) { A.finishAsk(); return; }
+      if (n < 0) { render(); return; }
       s.idx = n; s.stage = 'pre'; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
     },
     prevEx: function () { var s = activeSession(); if (s.idx > 0) { s.idx--; s.stage = 'pre'; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } } },
     restAdd: function (d) { var s = activeSession(); if (!s || !s.restEnd) return; s.restEnd = Math.max(Date.now(), s.restEnd + (+d.d) * 1000); s.restTotal = (s.restTotal || 90) + (+d.d > 0 ? +d.d : 0); beeped = false; put('sessions', s); tick(); },
     restSkip: function () { var s = activeSession(); if (!s) return; s.restEnd = null; put('sessions', s); render(); },
-    finishAsk: function () {
-      var s = activeSession(), pending = 0;
-      s.items.forEach(function (it) { it.sets.forEach(function (x) { if (x.status === 'todo') pending++; }); });
-      state.sheet = { type: 'finish', pending: pending }; render();
-    },
+    // One tap, no questions: keep the time and everything logged, mark the rest as skipped, end the workout.
     finish: function () {
       var s = activeSession(); if (!s) return;
-      s.finishedAt = Date.now(); s.restEnd = null; s.pausedAt = null;
+      s.items.forEach(function (it) { it.sets.forEach(function (x) { if (x.status === 'todo') { x.status = 'skipped'; x.auto = true; } }); });
+      // A paused workout ended when it was paused.
+      s.finishedAt = s.pausedAt || Date.now(); s.restEnd = null; s.pausedAt = null;
       s.kcal = Math.round(kcalFor(workMs(s)));
+      hold = null; state.sheet = null;
       put('sessions', s); stopTicker(); releaseWake(); sfx('finish');
       go('summary', { sid: s.id });
+    },
+    // Safety net for an accidental tap: puts the sets that Finish skipped back to open.
+    reopen: function (d) {
+      var s = byId('sessions', d.id); if (!s || !s.finishedAt || activeSession()) return;
+      s.items.forEach(function (it) { it.sets.forEach(function (x) { if (x.auto) { x.status = 'todo'; delete x.auto; } }); });
+      s.pausedMs = (s.pausedMs || 0) + (Date.now() - s.finishedAt); s.finishedAt = null; delete s.kcal;
+      if (!s.items[s.idx].sets.some(function (x) { return x.status === 'todo'; })) { var n = nextIdx(s); if (n >= 0) s.idx = n; }
+      s.stage = 'active'; put('sessions', s); acquireWake(); go('workout');
+    },
+    walkLog: function () {
+      if (actOn(dayStart(Date.now()), 'walk')) return;
+      saveAct({ id: uid(), t: 'walk', ts: Date.now(), min: 20, rpe: 3, effort: 'easy' });
+      toast('Incline walk, 20 min, logged');
     },
     ptab: function (d) { state.ptab = d.t; render(); },
     loadR: function (d) { state.loadR = d.id; render(); },
@@ -3881,7 +3899,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
       var s = byId('sessions', state.view.id); if (!s) return;
       var x = s.items[+d.i] && s.items[+d.i].sets[+d.j]; if (!x) return;
       x.status = x.status === 'done' ? 'skipped' : (x.status === 'skipped' ? 'todo' : 'done');
-      delete x.pr; put('sessions', s); render();
+      delete x.pr; delete x.auto; put('sessions', s); render();
     },
     delSessionAsk: function (d) { state.sheet = { type: 'delSession', id: d.id }; render(); },
     delSession: function (d) { removeDoc('sessions', d.id); state.sEdit = null; state.ptab = 'workouts'; go('progress'); toast('Workout deleted'); },
