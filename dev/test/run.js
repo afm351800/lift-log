@@ -42,6 +42,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // start workout
   act('start', { id: 'sample' });
+  ok($$('.set').length === 3 && !$('[data-act="startEx"]'), 'start opens set logging directly');
+  act('toPre');
   ok(/Exercise 1 of 3/.test($('#app').textContent), 'workout starts on exercise 1');
   ok(/Best lift/.test($('#app').textContent), 'pre screen shows best lift card');
   ok(/Target 4–6 reps/.test($('#app').textContent), 'pre screen shows rep range target');
@@ -89,11 +91,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // next exercise
   act('nextEx');
+  ok(!$('[data-act="startEx"]'), 'next exercise opens its sets directly');
+  act('toPre');
   ok(/Exercise 2 of 3/.test($('#app').textContent), 'next exercise -> 2 of 3');
   act('startEx');
   ['0', '1', '2'].forEach((j) => act('mark', { j, s: 'done' }));
   act('restSkip');
   act('nextEx');
+  act('toPre');
   ok(/Plank/.test($('#app').textContent), 'timed exercise reached');
   act('startEx');
   ok(/seconds/i.test($('#app').textContent), 'timed exercise shows seconds field');
@@ -121,9 +126,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   act('start', { id: 'sample' });
   ok(/45/.test($('#app').textContent), 'second workout prefilled from last session weight');
   ok(!!$('svg.chart') === false, 'no chart with a single past session (shows message)');
+  act('toPre');
   act('exlist');
   ok(/Choose exercise/.test($('#app').textContent), 'exercise list opens from pre screen');
   act('jump', { i: 2 });
+  act('toPre');
   ok(/Exercise 3 of 3/.test($('#app').textContent) && /Plank/.test($('#app').textContent), 'can pick a later exercise first');
   act('startEx');
   ok(/seconds/i.test($('#app').textContent), 'started the picked exercise directly');

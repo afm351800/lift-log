@@ -53,6 +53,7 @@ const ok = (c, m) => { if (!c) fail.push(m); else console.log('ok  ', m); };
   ok(!/Preview mode/.test(t), 'no preview banner in db mode');
 
   click(d.querySelector('[data-act="start"]'));
+  click(d.querySelector('[data-act="toPre"]'));
   click(d.querySelector('[data-act="startEx"]'));
   click(d.querySelector('[data-act="mark"][data-j="0"][data-s="done"]'));
   await sleep(80);

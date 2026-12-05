@@ -15,12 +15,12 @@ const act = (n, a = {}) => { const el = $('[data-act="' + n + '"]' + Object.entr
 const fail = []; const ok = (c, m) => { if (!c) fail.push(m); else console.log('ok  ', m); };
 (async () => {
   await sleep(100);
-  act('start', { id: 'sample' }); act('startEx');
+  act('start', { id: 'sample' }); act('toPre'); act('startEx');
   let n0 = notes; act('mark', { j: 0, s: 'done' }); ok(notes - n0 === 6, 'finishing a set plays the two-note set sound (3 layers each)');
   n0 = notes; act('mark', { j: 1, s: 'done' }); act('mark', { j: 2, s: 'done' }); ok(notes - n0 === 6 + 9, 'last set of the exercise plays the three-note chime');
   act('quitAsk'); act('discard'); act('tab', { to: 'settings' }); act('soundSet', { v: '0' });
   ok($('[data-act="soundSet"][data-v="0"]').classList.contains('btn-primary'), 'sounds can be switched off');
-  act('tab', { to: 'home' }); act('start', { id: 'sample' }); act('startEx');
+  act('tab', { to: 'home' }); act('start', { id: 'sample' }); act('toPre'); act('startEx');
   n0 = notes; act('mark', { j: 0, s: 'done' }); ok(notes === n0, 'no sound when switched off');
   console.log('errors:', errors.length ? errors : 'none'); console.log(fail.length ? 'FAILED:\n - ' + fail.join('\n - ') : 'ALL PASSED');
   process.exit(fail.length || errors.length ? 1 : 0);

@@ -40,10 +40,10 @@ const rowVal = (m) => { const r = $(`.covrow[data-m="${m}"]`); return r ? r.quer
 
   // one workout: bench x3, overhead press x3, plank
   act('tab', { to: 'home' });
-  act('start', { id: 'sample' }); act('startEx');
+  act('start', { id: 'sample' }); act('toPre'); act('startEx');
   for (let j = 0; j < 3; j++) act('mark', { j, s: 'done' });
   for (let i = 1; i < 3; i++) {
-    act('jump', { i }); act('startEx');
+    act('jump', { i }); act('toPre'); act('startEx');
     $$('.set').forEach((el, j) => { if (!/Done/.test(el.querySelector('.set-s').textContent)) act('mark', { j, s: 'done' }); });
   }
   act('finish');

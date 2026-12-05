@@ -3563,7 +3563,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     var r = byId('routines', rid);
     if (!r || !r.items.length) return;
     if (deload === undefined && isDeload(Date.now()) && isPlanRoutine(rid)) { state.sheet = { type: 'deload', id: rid }; render(); return; }
-    var s = { id: uid(), routineId: r.id, routineName: r.name, startedAt: Date.now(), finishedAt: null, pausedAt: null, pausedMs: 0, idx: 0, stage: 'pre', restEnd: null, restTotal: 0, items: [] };
+    var s = { id: uid(), routineId: r.id, routineName: r.name, startedAt: Date.now(), finishedAt: null, pausedAt: null, pausedMs: 0, idx: 0, stage: 'active', restEnd: null, restTotal: 0, items: [] };
     r.items.forEach(function (it) {
       var ex = exOf(it.exId);
       var mode = it.mode || 'reps';
@@ -3857,13 +3857,13 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
       put('sessions', s); render();
       if (moved) { try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }
     },
-    jump: function (d) { var s = activeSession(); s.idx = +d.i; s.stage = 'pre'; put('sessions', s); state.noteOpen = false; state.sheet = null; render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } },
+    jump: function (d) { var s = activeSession(); s.idx = +d.i; s.stage = 'active'; put('sessions', s); state.noteOpen = false; state.sheet = null; render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } },
     nextEx: function () {
       var s = activeSession(), n = nextIdx(s);
       if (n < 0) { render(); return; }
-      s.idx = n; s.stage = 'pre'; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
+      s.idx = n; s.stage = 'active'; hold = null; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
     },
-    prevEx: function () { var s = activeSession(); if (s.idx > 0) { s.idx--; s.stage = 'pre'; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } } },
+    prevEx: function () { var s = activeSession(); if (s.idx > 0) { s.idx--; s.stage = 'active'; hold = null; state.noteOpen = false; put('sessions', s); render(); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } } },
     restAdd: function (d) { var s = activeSession(); if (!s || !s.restEnd) return; s.restEnd = Math.max(Date.now(), s.restEnd + (+d.d) * 1000); s.restTotal = (s.restTotal || 90) + (+d.d > 0 ? +d.d : 0); beeped = false; put('sessions', s); tick(); },
     restSkip: function () { var s = activeSession(); if (!s) return; s.restEnd = null; put('sessions', s); render(); },
     // One tap, no questions: keep the time and everything logged, mark the rest as skipped, end the workout.

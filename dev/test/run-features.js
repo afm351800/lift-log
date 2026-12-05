@@ -32,7 +32,7 @@ const act = (name, attrs = {}) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const finishAll = () => {
   for (let i = 1; i < 3; i++) {
-    act('jump', { i }); act('startEx');
+    act('jump', { i }); act('toPre'); act('startEx');
     $$('.set').forEach((el, j) => { if (!/Done/.test(el.querySelector('.set-s').textContent)) act('mark', { j, s: 'done' }); });
   }
   act('finish');
@@ -56,7 +56,7 @@ const nextCard = () => { const c = $('.rcard.next'); return c ? c.querySelector(
   // first workout on Sample push: bench 3 sets at 40 kg x 6 (top of 4-6)
   act('start', { id: 'sample' });
   ok(!$('.nudge'), 'no weight nudge without history');
-  act('startEx');
+  act('toPre'); act('startEx');
   click($('[data-act="step"][data-k="w:0:0:reps"][data-d="1"]'));
   click($('[data-act="step"][data-k="w:0:0:reps"][data-d="1"]'));
   for (let j = 0; j < 3; j++) act('mark', { j, s: 'done' });
@@ -72,7 +72,7 @@ const nextCard = () => { const c = $('.rcard.next'); return c ? c.querySelector(
   const kgs = $$('input[data-k^="w:0:"][data-k$=":kg"]').map((i) => i.value);
   ok(kgs.every((v) => v === '42.5'), 'nudge sets all sets to 42.5 kg: ' + kgs.join(','));
   ok(!$('.nudge'), 'nudge disappears once applied');
-  act('startEx');
+  act('toPre'); act('startEx');
   act('mark', { j: 0, s: 'done' });
   ok(!!$('.toast.top') && /New best · 42\.5 kg x 6/.test($('.toast.top').textContent), 'new best toast during the workout');
   ok(/Done · New best/.test($$('.set')[0].textContent), 'set is labelled New best');
