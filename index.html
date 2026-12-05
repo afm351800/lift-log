@@ -555,8 +555,9 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   }
   function estMin(r) {
     // Paired sets share their rest, so they take less time. Optional exercises are not counted.
-    var n = 0; r.items.forEach(function (it) { if (!it.opt) n += it.sets.length * (it.pair ? 1.7 : 2.5); });
-    return Math.max(5, Math.round(n));
+    // With a rest time on the exercise: 40 s per set plus that rest, and 3 minutes of warm-up.
+    var n = 0, warm = 0; r.items.forEach(function (it) { if (it.opt) return; if (it.rest && !it.pair) { n += it.sets.length * (40 + it.rest) / 60; warm = 3; } else n += it.sets.length * (it.pair ? 1.7 : 2.5); });
+    return Math.max(5, Math.round(n + warm));
   }
   function uniqueMuscles(r) {
     var out = [];
@@ -823,15 +824,18 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (state.syMsg) h += '<div class="muted" style="font-size:14px;margin-top:10px" role="status">' + esc(state.syMsg) + '</div>';
     return h + '</div>';
   }
+  var migrating = false, syncSettled = false;
   function restoreFrom(text) {
     var o; try { o = JSON.parse(String(text).trim()); } catch (e) { o = null; }
     if (!o || o.app !== 'lift-log' || !o.data) return 'That does not look like a Lift Log backup.';
+    migrating = true; // wait until everything is back before checking whether the routines need switching
     ['exercises', 'routines', 'sessions', 'settings'].forEach(function (col) {
       var next = Array.isArray(o.data[col]) ? o.data[col] : [], keep = {};
       next.forEach(function (d) { if (d && d.id) keep[d.id] = 1; });
       D(col).slice().forEach(function (d) { if (!keep[d.id] && !(col === 'settings' && d.id === 'chat')) removeDoc(col, d.id); });
       next.forEach(function (d) { if (d && d.id) put(col, clone(d)); });
     });
+    migrating = false; setTimeout(setupPair, 50);
     return '';
   }
 
@@ -912,7 +916,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     return err;
   }
   async function syncStart() {
-    if (!SYNC.cfg) return;
+    if (!SYNC.cfg) { syncSettled = true; setupPair(); return; }
     try {
       var cur = await syncGet(SYNC.cfg);
       if (cur.none) { if (!localEmpty()) await syncPush(); return; }
@@ -921,6 +925,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
         else await syncPush();
       } else if (SYNC.dirty) await syncPush();
     } catch (e) { SYNC.err = (e && e.friendly) ? e.message : ''; softRender(); }
+    syncSettled = true; setupPair();
   }
   async function syncConnect() {
     var repo = String(state.syRepo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, ''), token = String(state.syToken || '').trim();
@@ -947,7 +952,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     }
     if (!c) { state.mode = 'memory'; loadSample(); render(); return; }
     db = c; state.mode = 'db';
-    if (window.LIFTLOG_STANDALONE) setTimeout(syncStart, 900);
+    if (window.LIFTLOG_STANDALONE) setTimeout(syncStart, 900); else syncSettled = true;
     ['exercises', 'routines', 'sessions', 'settings'].forEach(function (col) {
       try {
         db.collection(col).onSnapshot(function (snap) {
@@ -963,6 +968,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
           });
           state.data[col] = next;
           state.loaded[col] = true;
+          if (syncSettled) setupPair();
           softRender();
         }, function () { state.loaded[col] = true; softRender(); });
       } catch (e) { state.loaded[col] = true; }
@@ -1115,7 +1121,8 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
         '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button><button class="btn btn-ghost" data-act="discardAsk">Discard</button></div></section>';
     }
     // Up next follows the Today plan (what is fresh), falling back to plain rotation.
-    var nx = ''; try { var pl = planDays(5).filter(function (q) { return q.kind === 'lift'; })[0]; if (pl) nx = pl.r.id; } catch (e) { nx = ''; }
+    var nx = ''; if (pairDoc()) nx = pairDoc().rids[nextKind()];
+    else { try { var pl = planDays(5).filter(function (q) { return q.kind === 'lift'; })[0]; if (pl) nx = pl.r.id; } catch (e) { nx = ''; } }
     if (!nx) nx = upNextId(rs);
     rs.forEach(function (r) {
       var last = D('sessions').filter(function (s) { return s.routineId === r.id && s.finishedAt; })
@@ -2240,9 +2247,6 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     } else if (sh.type === 'deload') {
       title = 'Deload week'; body = 'Same weights, one fewer set on each exercise.';
       btns = '<button class="btn btn-primary" data-act="startDeload" data-id="' + esc(sh.id) + '">Start deload</button><button class="btn btn-ghost" data-act="startFull" data-id="' + esc(sh.id) + '">Full workout</button>';
-    } else if (sh.type === 'planUndo') {
-      title = 'Restore old routines?'; body = 'Pull, Push and Mix go back to how they were before the switch. Workouts and cardio you logged stay.';
-      btns = '<button class="btn btn-primary" data-act="planUndo">Restore</button><button class="btn btn-ghost" data-act="closeSheet">Keep the new plan</button>';
     } else if (sh.type === 'quit') {
       title = 'Leave workout?'; body = 'Pause keeps your progress. You can resume from the home screen.';
       btns = '<button class="btn btn-primary" data-act="pause">Pause and leave</button><button class="btn btn-danger" data-act="discard">Discard workout</button><button class="btn btn-ghost" data-act="closeSheet">Keep going</button>';
@@ -2509,7 +2513,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   }
   function joinWords(a) { return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function planDays(n) {
-    if (planDoc()) return fixedPlan(n);
+    if (pairDoc()) return fixedPlan(n);
     var now = Date.now(), today = dayStart(now);
     var rs = D('routines').filter(function (r) { return r.items.length; }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     var fin = D('sessions').filter(function (s) { return s.finishedAt; }).sort(function (a, b) { return a.finishedAt - b.finishedAt; });
@@ -2599,35 +2603,33 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   function stallText(n) { return 'No new best in ' + n + ' sessions. Try one lighter week (about 10% less), then build back up. Or add a rep per set before adding weight.'; }
   function tipsOff() { try { var o = JSON.parse(localStorage.getItem('liftlog.tipsOff') || 'null'); return o && o.day === dayStart(Date.now()) ? o.ids : []; } catch (e) { return []; } }
 
-  /* ---------- training plan (fixed weekdays) ----------
-     Settings doc 'plan' = { id:'plan', on, start (Monday of week 1), since, rids:{pull,push,mix}, before:[old routines], made:[new routine ids], days:{'YYYY-MM-DD':{ticks}} }.
-     Switching never deletes anything: old routine contents are copied into `before` and can be restored. Item flags: pair, rest, cue, opt. */
-  // [name, library id, muscle, sets, repsLow, repsHigh, extra]
-  var PX = {
-    pullup: ['Pull-up', 'Pullups', 'Back'], dbrdl: ['Dumbbell Romanian deadlift', '', 'Legs', { reg: 'hamstrings' }],
-    row: ['Seated cable row', 'Seated_Cable_Rows', 'Back'], pec: ['Reverse pec-deck', 'Reverse_Machine_Flyes', 'Shoulders'],
-    icurl: ['Incline curl', 'Incline_Dumbbell_Curl', 'Biceps'], superman: ['Superman hold', '', 'Back', { reg: 'lower back', time: true }],
-    bench: ['Bench press', 'Barbell_Bench_Press_-_Medium_Grip', 'Chest'], incline: ['Incline bench', 'Barbell_Incline_Bench_Press_-_Medium_Grip', 'Chest'],
-    smith: ['Smith machine shoulder press', 'Smith_Machine_Overhead_Shoulder_Press', 'Shoulders'], dips: ['Dips', 'Dips_-_Chest_Version', 'Chest'],
-    lat: ['Dumbbell lateral raise', 'Side_Lateral_Raise', 'Shoulders'], thrust: ['Hip thrust', 'Barbell_Hip_Thrust', 'Glutes'],
-    chin: ['Chin-up', 'Chin-Up', 'Back'], dbpress: ['Dumbbell chest press', 'Dumbbell_Bench_Press', 'Chest'],
-    hlr: ['Hanging leg raise', 'Hanging_Leg_Raise', 'Core', { not: /knee/i }], abd: ['Side-hip abduction', '', 'Glutes', { reg: 'glutes' }],
-    pallof: ['Pallof press', 'Pallof_Press', 'Core'], yraise: ['Prone Y-raise', '', 'Shoulders', { reg: 'traps' }],
-    preacher: ['Preacher curl', 'Preacher_Curl', 'Biceps']
-  };
-  // [exercise, sets, repsLow, repsHigh (or seconds for holds), pair letter, optional]
-  var PLAN_R = [
-    { k: 'pull', name: 'Pull', items: [['pullup', 4, 4, 5], ['dbrdl', 3, 6, 8], ['row', 3, 8, 10, 'A'], ['pec', 3, 12, 15, 'A'], ['icurl', 3, 8, 10, 'B'], ['superman', 2, 0, 30, 'B']] },
-    { k: 'push', name: 'Push', items: [['bench', 4, 4, 5], ['incline', 3, 6, 8], ['smith', 3, 6, 8, '', 0, 'Bar down to chin height.'], ['dips', 3, 6, 8, 'A'], ['lat', 4, 12, 15, 'A']] },
-    { k: 'mix', name: 'Mix', items: [['thrust', 3, 6, 8, 'A'], ['chin', 3, 5, 6, 'A'], ['dbpress', 3, 8, 10, 'B'], ['hlr', 3, 8, 10, 'B'], ['abd', 3, 12, 15, 'C'], ['pallof', 3, 10, 10, 'C'], ['yraise', 3, 10, 10, 'D'], ['lat', 3, 15, 15, 'D'], ['preacher', 2, 10, 10, '', 1]] }
+  /* ---------- training plan: Pull and Push, alternating ----------
+     Lifting days are Monday, Wednesday and Friday. The suggestion is always whichever of Pull / Push was not done last.
+     Settings doc 'plan' = { id:'plan', v:2, on (weekly checklist), start, since, rids:{pull,push}, archive:[routines as they were before v2],
+     before (copies from the older v1 switch), days:{'YYYY-MM-DD':{ticks}} }. Logged workouts are never touched. */
+  // s = [sets, repsLow, repsHigh]. old / lib / re / not: how to recognise the same exercise under another name, so its history is kept.
+  var PAIR = [
+    { k: 'pull', name: 'Pull', items: [
+      { n: 'Lat pulldown', lib: 'Wide-Grip_Lat_Pulldown', m: 'Back', s: [4, 6, 8], rest: 105, old: 'lat-pulldown', re: /pull[- ]?down/i, not: /straight|one.?arm|single|tricep/i },
+      { n: 'Barbell Romanian deadlift', lib: 'Romanian_Deadlift', m: 'Legs', s: [4, 5, 6], rest: 150, old: 'rdl', re: /romanian|\brdl\b/i, not: /dumbbell|\bdb\b|smith|single|one.?leg|kettlebell/i },
+      { n: 'Seated cable row', lib: 'Seated_Cable_Rows', m: 'Back', s: [3, 6, 8], rest: 105, old: 'seated-cable-row', re: /seated.*\brow|cable row/i, not: /upright|machine|dumbbell|bent|one.?arm|rear/i },
+      { n: 'Back extension', lib: '', reg: 'lower back', m: 'Back', s: [3, 8, 10], rest: 75, old: 'back-extension', re: /back extension|hyper-?extension/i, not: /reverse|\bleg\b|tricep/i },
+      { n: 'Reverse fly machine', lib: 'Reverse_Machine_Flyes', m: 'Shoulders', s: [3, 10, 12], rest: 60, old: 'reverse-pec-deck', re: /reverse.*(pec|fly|flye|deck)|rear delt.*(machine|fly)/i, not: /dumbbell|\bdb\b|cable|bent/i }
+    ] },
+    { k: 'push', name: 'Push', items: [
+      { n: 'Bench press', lib: 'Barbell_Bench_Press_-_Medium_Grip', m: 'Chest', s: [4, 4, 5], rest: 180, old: 'bench-press', re: /bench press/i, not: /incline|decline|dumbbell|\bdb\b|machine|smith|close|leverage|cable|one.?arm/i },
+      { n: 'Incline dumbbell press', lib: 'Incline_Dumbbell_Press', m: 'Chest', s: [3, 6, 8], rest: 135, old: 'incline-db-press', re: /incline.*(dumbbell|\bdb\b).*(press|bench)|(dumbbell|\bdb\b).*incline.*(press|bench)/i, not: /fly|curl/i },
+      { n: 'Dips', lib: 'Dips_-_Chest_Version', m: 'Chest', s: [3, 5, 6], rest: 135, old: 'weighted-dips', re: /\bdips?\b/i, not: /bench|\bhip\b|machine|assist/i },
+      { n: 'Smith machine overhead press', lib: 'Smith_Machine_Overhead_Shoulder_Press', m: 'Shoulders', s: [3, 5, 5], rest: 135, old: 'smith-ohp', re: /smith.*(shoulder|overhead|ohp|military)|(shoulder|overhead).*smith/i }
+    ] }
   ];
-  var WEEK = { 1: { lift: 'pull', walk: 1 }, 2: { cardio: 'bike' }, 3: { lift: 'push', walk: 1 }, 4: { cardio: 'sprint', back: 1 }, 5: { lift: 'mix', walk: 1 }, 6: { cardio: 'long' }, 0: { mob: 1 } };
+  var WEEK = { 1: { lift: 1, walk: 1 }, 2: { cardio: 'bike' }, 3: { lift: 1, walk: 1 }, 4: { cardio: 'sprint', back: 1 }, 5: { lift: 1, walk: 1 }, 6: { cardio: 'long' }, 0: { mob: 1 } };
   var CARD_NAME = { walk: '20 min incline walk', bike: 'Easy bike, 30 min', sprint: 'Sprints / intervals', long: 'Long easy outing, 45–60 min' };
-  var EASY_DAYS = [2, 6];
   var MIN_ITEMS = [['m1', '20 min walk'], ['m2', 'Push-ups 5 x 10'], ['m3', 'Superman 3 x 30 s'], ['m4', 'Prone Y-T-W 3 x 8']];
   var DAILY = [['move', 'Move before 1 pm'], ['light', '10 min daylight walk'], ['protein', 'Hit protein'], ['bed', 'In bed by 11']];
   function planRaw() { return byId('settings', 'plan') || null; }
-  function planDoc() { var p = planRaw(); return p && p.on ? p : null; }
+  function pairDoc() { var p = planRaw(); return p && p.v >= 2 && p.rids ? p : null; }
+  function planDoc() { var p = pairDoc(); return p && p.on ? p : null; }   // weekly checklist switched on
   function dkey(ts) { var d = new Date(ts); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
   function dayTicks(ts) { var p = planRaw(); return (p && p.days && p.days[dkey(ts)]) || {}; }
   function toggleTick(ts, k) {
@@ -2640,66 +2642,100 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   function planWeek(ts) { var p = planDoc(); return p ? Math.round((weekStartTs(ts) - p.start) / 604800000) + 1 : 0; }
   function isDeload(ts) { var n = planWeek(ts); return n > 0 && n % 5 === 0; }
   function isPlanRoutine(id) { var p = planDoc(); return !!p && Object.keys(p.rids).some(function (k) { return p.rids[k] === id; }); }
-  function planExercise(key) {
-    var x = PX[key], extra = x[3] || {}, name = x[0].toLowerCase();
-    var ex = D('exercises').find(function (e) { return String(e.name).toLowerCase() === name; });
-    if (!ex && x[1]) ex = D('exercises').find(function (e) { var l = libOf(e); return l && l.id === x[1] && !(extra.not && extra.not.test(e.name)); });
-    if (ex) return ex;
-    ex = { id: uid(), name: x[0], muscle: x[2] };
-    if (x[1] && LIBBY[x[1]]) ex.lib = x[1];
-    if (extra.reg) ex.reg = extra.reg;
-    if (extra.time) ex.time = true;
+  function routineKind(name) { var m = /^\s*(?:\d+\s*[.)]?\s*)?(pull|push|mix)\s*$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
+  function lastDoneTs(exId) {
+    return D('sessions').reduce(function (t, s) {
+      return s.finishedAt > t && s.items.some(function (i) { return i.exId === exId && i.sets.some(function (x) { return x.status === 'done'; }); }) ? s.finishedAt : t;
+    }, 0);
+  }
+  // The existing exercise for this slot (the most recently trained one if several match), otherwise a new one.
+  function pairExercise(spec, inOld) {
+    var found = D('exercises').filter(function (e) {
+      var name = String(e.name || ''), l = libOf(e);
+      if (spec.not && spec.not.test(name)) return false;
+      return e.id === spec.old || (!!spec.lib && !!l && l.id === spec.lib) || spec.re.test(name);
+    }).sort(function (a, b) { return (lastDoneTs(b.id) - lastDoneTs(a.id)) || ((inOld[b.id] ? 1 : 0) - (inOld[a.id] ? 1 : 0)); });
+    if (found.length) return found[0];
+    var ex = { id: uid(), name: spec.n, muscle: spec.m };
+    if (spec.lib && LIBBY[spec.lib]) ex.lib = spec.lib;
+    if (spec.reg) ex.reg = spec.reg;
     put('exercises', ex);
     return ex;
   }
-  function planItem(row) {
-    var ex = planExercise(row[0]), timed = !!(PX[row[0]][3] && PX[row[0]][3].time), sets = [];
-    var last = lastSessionItem(ex.id), kg = 0;
-    if (last) last.sets.forEach(function (x) { if (x.status === 'done') kg = Math.max(kg, x.kg || 0); });
-    for (var n = 0; n < row[1]; n++) sets.push(timed ? { kg: 0, reps: 0, secs: row[3] } : { kg: kg, reps: row[2], repsMax: row[3], secs: 0 });
-    var it = { exId: ex.id, mode: timed ? 'time' : 'reps', sets: sets };
-    if (row[4]) { it.pair = row[4]; it.rest = 60; }
-    if (row[5]) it.opt = true;
-    if (row[6]) it.tip = row[6];
+  function pairItem(spec, inOld) {
+    var ex = pairExercise(spec, inOld), was = inOld[ex.id], last = lastSessionItem(ex.id), kg = 0, sets = [];
+    ((last && last.sets.filter(function (x) { return x.status === 'done'; })) || (was && was.sets) || []).forEach(function (x) { kg = Math.max(kg, x.kg || 0); });
+    for (var n = 0; n < spec.s[0]; n++) sets.push({ kg: kg, reps: spec.s[1], repsMax: spec.s[2], secs: 0 });
+    var it = { exId: ex.id, mode: 'reps', sets: sets, rest: spec.rest };
+    if (was && was.tip) it.tip = was.tip;
     return it;
   }
-  function applyPlan() {
-    if (planDoc()) return;
-    var old = planRaw(), before = [], made = [], rids = {};
-    var all = D('routines').slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-    PLAN_R.forEach(function (spec, i) {
-      var re = new RegExp('^\\s*(\\d+[.)]?\\s*)?' + spec.k + '\\s*$', 'i');
-      var r = all.find(function (x) { return re.test(x.name); });
-      var items = spec.items.map(planItem);
-      if (spec.k === 'pull' || spec.k === 'push' || spec.k === 'mix') items[0].cue = 'heavy';
-      var id = r ? r.id : uid();
-      if (r) before.push(clone(r)); else made.push(id);
-      rids[spec.k] = id;
-      put('routines', { id: id, name: spec.name, order: i + 1, items: items });
-    });
-    // Other routines stay as they are, listed after the three plan ones.
-    all.filter(function (x) { return !Object.keys(rids).some(function (k) { return rids[k] === x.id; }); }).forEach(function (x, i) { var c = clone(x); c.order = 4 + i; put('routines', c); });
+  function needsPair() {
+    if (state.mode !== 'db' || !ready() || state.syFound) return false;
+    var p = planRaw(); if (p) return !(p.v >= 2);
+    var kinds = {}; D('routines').forEach(function (r) { var k = routineKind(r.name); if (k) kinds[k] = 1; });
+    return Object.keys(kinds).length >= 2;
+  }
+  // One-time switch to Pull + Push. Replaced and removed routines are copied into plan.archive first; sessions are not touched.
+  function setupPair() {
+    if (migrating || !needsPair()) return;
+    migrating = true;
+    try {
+      SYNC.muteUntil = 0;
+      var plan = clone(planRaw() || { id: 'plan', on: false, days: {} });
+      var all = D('routines').map(clone).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      var oldIds = plan.rids || {}, old = {}, inOld = {};
+      ['pull', 'push', 'mix'].forEach(function (k) {
+        old[k] = all.find(function (r) { return r.id === oldIds[k]; }) || all.find(function (r) { return routineKind(r.name) === k; });
+        if (old[k]) old[k].items.forEach(function (it) { inOld[it.exId] = it; });
+      });
+      plan.archive = (plan.archive || []).concat(['pull', 'push', 'mix'].map(function (k) { return old[k]; }).filter(Boolean).map(clone));
+      put('settings', clone(plan));
+      var rids = {};
+      PAIR.forEach(function (spec, i) {
+        var id = old[spec.k] ? old[spec.k].id : uid();
+        rids[spec.k] = id;
+        put('routines', { id: id, name: spec.name, order: i + 1, items: spec.items.map(function (x) { return pairItem(x, inOld); }) });
+      });
+      if (old.mix) removeDoc('routines', old.mix.id);
+      // Any other routine you made stays, listed after Pull and Push.
+      all.filter(function (r) { return r.id !== rids.pull && r.id !== rids.push && !(old.mix && r.id === old.mix.id); })
+        .forEach(function (r, i) { r.order = 3 + i; put('routines', r); });
+      var now = Date.now();
+      plan.v = 2; plan.rids = rids; plan.since = plan.since || now; plan.start = plan.start || weekStartTs(now); delete plan.made;
+      put('settings', plan);
+    } finally { migrating = false; }
+    softRender();
+  }
+  function checklistOn() {
+    var p = pairDoc(); if (!p || p.on) return;
     var now = Date.now(), wd = new Date(now).getDay(), ws = weekStartTs(now);
     // Switching late in the week: week 1 starts next Monday, so the 5-week count starts on a full week.
     if (wd === 0 || wd >= 4) ws = dayStart(ws, 7);
-    put('settings', { id: 'plan', on: true, start: ws, since: now, rids: rids, before: before, made: made, days: (old && old.days) || {} });
+    p = clone(p); p.on = true; p.start = ws; p.since = now; put('settings', p);
   }
-  function undoPlan() {
-    var p = planDoc(); if (!p) return;
-    (p.before || []).forEach(function (r) { put('routines', clone(r)); });
-    (p.made || []).forEach(function (id) { removeDoc('routines', id); });
-    var c = clone(p); c.on = false; put('settings', c);
+  function hasDone(s) { return s.items.some(function (it) { return it.sets.some(function (x) { return x.status === 'done'; }); }); }
+  function liftKind(s) {
+    var p = pairDoc();
+    if (p && s.routineId === p.rids.pull) return 'pull';
+    if (p && s.routineId === p.rids.push) return 'push';
+    var k = routineKind(s.routineName); return k === 'mix' ? '' : k;
   }
+  // Finished Pull / Push workouts with at least one logged set, newest first.
+  function pairLifts() {
+    return D('sessions').filter(function (s) { return s.finishedAt && liftKind(s) && hasDone(s); }).sort(function (a, b) { return b.finishedAt - a.finishedAt; });
+  }
+  function otherKind(k) { return k === 'pull' ? 'push' : 'pull'; }
+  function nextKind() { var l = pairLifts()[0]; return l ? otherKind(liftKind(l)) : 'pull'; }
   function weekSessions(ws) { var we = dayStart(ws, 7); return D('sessions').filter(function (s) { return s.finishedAt >= ws && s.finishedAt < we; }); }
   function weekActs(ws, t) { var we = dayStart(ws, 7); return actsLog().filter(function (a) { return a.t === t && a.ts >= ws && a.ts < we; }); }
-  function liftDone(ws, key) { var p = planDoc(); return !!p && weekSessions(ws).some(function (s) { return s.routineId === p.rids[key]; }); }
   function actOn(day, t) { var e = dayStart(day, 1); return actsLog().some(function (a) { return a.t === t && a.ts >= day && a.ts < e; }); }
   function weighed(day) { if (dayTicks(day).weigh) return true; var e = dayStart(day, 1); return bodyLog().some(function (b) { return b.ts >= day && b.ts < e; }); }
   function weekList(ts) {
     var ws = weekStartTs(ts), mon = ws, thu = dayStart(ws, 3), sun = dayStart(ws, 6), mob = false;
     for (var i = 0; i < 7; i++) if (dayTicks(dayStart(ws, i)).mob) mob = true;
     var rows = [
-      { label: 'Lifts', n: ['pull', 'push', 'mix'].filter(function (k) { return liftDone(ws, k); }).length, of: 3 },
+      { label: 'Lifts', n: weekSessions(ws).filter(function (s) { return liftKind(s) && hasDone(s); }).length, of: 3 },
       { label: 'Incline walks', n: weekActs(ws, 'walk').length, of: 3, log: 'walk' },
       { label: 'Sprint / interval session', n: weekActs(ws, 'sprint').length, of: 1, log: 'sprint' },
       { label: 'Long outing', n: weekActs(ws, 'long').length, of: 1, log: 'long' },
@@ -2727,34 +2763,15 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     }
     return n;
   }
-  // Lifts scheduled earlier this week and not done move to the next easy days (Tuesday, Saturday).
-  function catchUps() {
-    var p = planDoc(), out = {}; if (!p) return out;
-    var today = dayStart(Date.now()), ws = weekStartTs(today), missed = [];
-    for (var i = 0; i < 7; i++) {
-      var day = dayStart(ws, i), w = WEEK[new Date(day).getDay()];
-      if (day < today && day >= dayStart(p.since) && w.lift && !liftDone(ws, w.lift)) missed.push(w.lift);
-    }
-    for (var j = 0; j < 7 && missed.length; j++) {
-      var d2 = dayStart(ws, j);
-      if (d2 >= today && EASY_DAYS.indexOf(new Date(d2).getDay()) >= 0) {
-        var e = dayStart(d2, 1);
-        if (!D('sessions').some(function (s) { return s.finishedAt >= d2 && s.finishedAt < e; })) out[d2] = missed.shift();
-      }
-    }
-    return out;
-  }
   function fixedPlan(n) {
-    var p = planDoc(), cu = catchUps(), out = [];
+    var p = pairDoc(), on = !!planDoc(), kind = nextKind(), lifted = pairLifts()[0], out = [];
     for (var d = 0; d < n; d++) {
-      var day = dayStart(Date.now(), d), w = WEEK[new Date(day).getDay()], key = w.lift || cu[day] || '';
-      var r = key ? byId('routines', p.rids[key]) : null;
-      if (r && !r.items.length) r = null;
-      if (r && liftDone(weekStartTs(day), key)) r = null;
-      var title = w.lift ? (byId('routines', p.rids[w.lift]) || { name: w.lift }).name + ' + incline walk' : w.cardio ? CARD_NAME[w.cardio] : 'Rest + 10 min mobility';
-      if (cu[day]) title = 'Catch up: ' + (r ? r.name : cu[day]) + ' · ' + title;
-      out.push({ day: day, kind: r ? 'lift' : w.cardio ? 'cardio' : 'rest', r: r, w: w, catchUp: cu[day] || '', title: title,
-        sub: w.lift ? 'About 40–45 min, then 20 min walk' : w.back ? 'Then a 10 min back block' : w.mob ? 'Nothing else to do' : 'Easy pace' });
+      var day = dayStart(Date.now(), d), w = WEEK[new Date(day).getDay()], r = null;
+      var did = d === 0 && lifted && lifted.finishedAt >= day ? lifted : null;
+      if (w.lift && !did) { r = byId('routines', p.rids[kind]); if (r && !r.items.length) r = null; if (r) kind = otherKind(kind); }
+      var title = r ? r.name + (on ? ' + incline walk' : '') : did ? did.routineName : on && w.cardio ? CARD_NAME[w.cardio] : on && w.mob ? 'Rest + 10 min mobility' : 'Rest';
+      out.push({ day: day, kind: did ? 'done' : r ? 'lift' : on && w.cardio ? 'cardio' : 'rest', r: r, w: w, s: did, title: title,
+        sub: r ? 'About 40–45 min' + (on ? ', then 20 min walk' : '') : on && w.back ? 'Then a 10 min back block' : on && w.cardio ? 'Easy pace' : on && w.mob ? 'Nothing else to do' : 'Recover' });
     }
     return out;
   }
@@ -2764,22 +2781,25 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
   function tickBtn(done, label, k, day) {
     return '<button class="row task' + (done ? ' ok' : '') + '" data-act="tick" data-k="' + k + '" data-day="' + day + '" aria-pressed="' + (done ? 'true' : 'false') + '"><span class="box">' + (done ? '✓' : '') + '</span><div class="grow"><div class="nm">' + label + '</div></div></button>';
   }
+  // Today: the next lift (whichever of Pull / Push was not done last), then whatever else belongs to today.
   function planHeroHtml(act) {
-    var q = fixedPlan(1)[0], day = q.day, w = q.w, ws = weekStartTs(day), p = planDoc(), rows = '';
+    var q = fixedPlan(1)[0], day = q.day, w = q.w, p = pairDoc(), on = !!planDoc(), rows = '', h = '';
+    var r = byId('routines', p.rids[nextKind()]), last = pairLifts()[0];
     var logBtn = function (t) { return '<button class="btn btn-ghost sm" data-act="lgOpen" data-k="' + t + '">Log</button>'; };
-    var liftRow = function (key, extra) {
-      var r = byId('routines', p.rids[key]); if (!r) return '';
-      var done = liftDone(ws, key);
-      return tickRow(done, esc(r.name) + (extra || ''), done ? 'Done this week' : r.items.length + ' exercises · about 40–45 min', done || act || !r.items.length ? '' : '<button class="btn btn-start sm" data-act="start" data-id="' + esc(r.id) + '">Start</button>');
-    };
-    if (q.catchUp) rows += liftRow(q.catchUp, ' · catch-up');
-    if (w.lift) rows += liftRow(w.lift) + tickRow(actOn(day, 'walk'), CARD_NAME.walk, '5–5.5 km/h at 10–12%. You can still talk.', actOn(day, 'walk') ? '' : logBtn('walk'));
-    if (w.cardio) rows += tickRow(actOn(day, w.cardio), CARD_NAME[w.cardio], w.cardio === 'sprint' ? esc(sprintPlan()) : w.cardio === 'long' ? 'Outdoors' : 'Easy pace', actOn(day, w.cardio) ? '' : logBtn(w.cardio));
-    if (w.back) rows += tickBtn(dayTicks(day).back, '10 min back block', 'back', day);
-    if (w.mob) rows += tickBtn(dayTicks(day).mob, '10 min mobility', 'mob', day);
+    if (q.s) {
+      h += '<h2 class="display">' + esc(q.s.routineName) + ' done ✓</h2>' + (r ? '<div class="why">Next lift: ' + esc(r.name) + '.</div>' : '');
+    } else if (r) {
+      h += '<h2 class="display">' + esc(r.name) + '</h2><div class="rmeta num" style="margin-top:4px">' + r.items.length + ' exercises · about ' + estMin(r) + ' min</div>' +
+        '<div class="why">' + (last ? 'Last lift: ' + esc(last.routineName) + ', ' + esc(fmtDateLong(last.finishedAt)) + '.' : 'Your first one.') + '</div>' +
+        (act || !r.items.length ? '' : '<div class="ractions"><button class="btn btn-start" data-act="start" data-id="' + esc(r.id) + '">Start</button><button class="btn btn-ghost" data-act="go" data-to="routine" data-id="' + esc(r.id) + '">View</button></div>');
+    }
+    if (w.walk || q.s) rows += tickRow(actOn(day, 'walk'), CARD_NAME.walk, 'Optional, after lifting', actOn(day, 'walk') ? '' : logBtn('walk'));
+    if (on && w.cardio) rows += tickRow(actOn(day, w.cardio), CARD_NAME[w.cardio], w.cardio === 'sprint' ? esc(sprintPlan()) : w.cardio === 'long' ? 'Outdoors' : 'Easy pace', actOn(day, w.cardio) ? '' : logBtn(w.cardio));
+    if (on && w.back) rows += tickBtn(dayTicks(day).back, '10 min back block', 'back', day);
+    if (on && w.mob) rows += tickBtn(dayTicks(day).mob, '10 min mobility', 'mob', day);
     var n = planWeek(day);
-    return '<section class="card hero' + (q.kind === 'lift' ? ' hero-lift' : '') + '"><div class="eyebrow upnext">' + (n > 0 ? 'Plan week ' + n : 'Plan starts Monday') + (isDeload(day) ? ' · deload' : '') + '</div>' +
-      (isDeload(day) ? '<div class="why">Deload week: same weights, one fewer set.</div>' : '') + '<div class="rows">' + rows + '</div></section>';
+    return '<section class="card hero' + (q.s ? '' : ' hero-lift') + '"><div class="eyebrow upnext">' + (q.s ? 'Today' : 'Up next') + (on && n > 0 ? ' · week ' + n : '') + (isDeload(day) ? ' · deload' : '') + '</div>' +
+      h + (rows ? '<div class="rows" style="margin-top:10px">' + rows + '</div>' : '') + '</section>';
   }
   function checklistHtml() {
     var now = Date.now(), today = dayStart(now), L = weekList(now), t = dayTicks(today), st = streak(), md = minDone(today);
@@ -2796,14 +2816,12 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     if (state.minOpen) h += '<div class="muted" style="font-size:14px">Tick all four and the day counts as done. Skip anything your hip does not like.</div><div class="rows">' + MIN_ITEMS.map(function (m) { return tickBtn(t[m[0]], m[1], m[0], today); }).join('') + '</div>';
     return h + '</section>';
   }
-  function planOfferHtml() {
-    return '<section class="card" style="border-color:var(--accent)"><div class="eyebrow upnext">New training plan</div><div class="why">Fixed weekdays, new Pull, Push and Mix, cardio and a weekly checklist. Your history stays, and your old routines are kept so you can bring them back.</div><div class="ractions"><button class="btn btn-start" data-act="planApply">Switch to new plan</button></div></section>';
-  }
   function planSettingsHtml() {
-    var p = planDoc(), h = '<div class="card"><div class="eyebrow" style="margin-bottom:8px">Training plan</div>';
-    if (!p) return h + '<div class="muted" style="font-size:14px;margin-bottom:10px">Fixed weekdays with new Pull, Push and Mix. Old routines are kept.</div><button class="btn btn-primary wide" data-act="planApply">Switch to new plan</button></div>';
+    if (!pairDoc()) return '';
+    var p = planDoc(), h = '<div class="card"><div class="eyebrow" style="margin-bottom:8px">Weekly checklist</div>';
+    if (!p) return h + '<div class="muted" style="font-size:14px;margin-bottom:10px">Cardio days, daily ticks and a deload every 5th week.</div><button class="btn btn-ghost wide" data-act="checklistOn">Turn on</button></div>';
     var n = planWeek(Date.now()), next = n < 1 ? 5 : Math.ceil(n / 5) * 5;
-    return h + '<div class="muted" style="font-size:14px;margin-bottom:10px">' + (n > 0 ? 'Week ' + n + '. ' : 'Week 1 starts Monday. ') + 'Next deload: week ' + next + ' (from ' + esc(fmtDate(dayStart(p.start, (next - 1) * 7))) + ').</div><button class="btn btn-ghost wide" data-act="planUndoAsk">Restore my old routines</button></div>';
+    return h + '<div class="muted" style="font-size:14px">' + (n > 0 ? 'Week ' + n + '. ' : 'Week 1 starts Monday. ') + 'Next deload: week ' + next + ' (from ' + esc(fmtDate(dayStart(p.start, (next - 1) * 7))) + ').</div></div>';
   }
   function sprintPlan() {
     var n = planWeek(Date.now());
@@ -2844,9 +2862,8 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
         '<h2 class="display" style="margin:6px 0 4px">' + esc(act.routineName) + '</h2><div class="muted">Exercise ' + (act.idx + 1) + ' of ' + act.items.length + '</div>' +
         '<div class="ractions" style="margin-top:12px"><button class="btn btn-primary" data-act="resume">Resume</button><button class="btn btn-ghost" data-act="discardAsk">Discard</button></div></section>';
     }
-    var fixed = !!planDoc();
-    if (!planRaw() && state.mode === 'db') h += planOfferHtml();
-    if (fixed) { h += planHeroHtml(act) + checklistHtml(); }
+    var fixed = !!pairDoc();
+    if (fixed) { h += planHeroHtml(act) + (planDoc() ? checklistHtml() : ''); }
     else {
     // Hero: the one thing to do next
     var heroCls = 'card hero' + (p.kind === 'lift' ? ' hero-lift' : '');
@@ -3711,9 +3728,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     start: function (d) { startWorkout(d.id); },
     startDeload: function (d) { startWorkout(d.id, true); },
     startFull: function (d) { startWorkout(d.id, false); },
-    planApply: function () { applyPlan(); state.sheet = null; toast('New plan is on'); go('today'); },
-    planUndoAsk: function () { state.sheet = { type: 'planUndo' }; render(); },
-    planUndo: function () { undoPlan(); state.sheet = null; toast('Old routines restored'); render(); },
+    checklistOn: function () { checklistOn(); render(); },
     tick: function (d) { toggleTick(+d.day, d.k); render(); },
     weekToggle: function () { state.weekOpen = !state.weekOpen; render(); },
     minToggle: function () { state.minOpen = !state.minOpen; render(); },
@@ -3886,7 +3901,7 @@ input.trange::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24p
     syNow: function () { clearTimeout(SYNC.timer); syncPush(); render(); },
     syOff: function () { SYNC.cfg = null; lsSet('liftlog.sync', null); lsSet('liftlog.sync.sha', null); lsSet('liftlog.sync.dirty', null); lsSet('liftlog.sync.at', null); SYNC.sha = ''; SYNC.err = ''; state.syMsg = 'Disconnected. Your data stays on this phone.'; state.syRepo = ''; render(); },
     syLoad: function () { var cur = state.syFound; state.syFound = null; if (cur) { var err = applyRemote(cur); state.syMsg = err || 'Loaded from GitHub.'; } render(); },
-    syKeep: function () { state.syFound = null; SYNC.sha = ''; syncPush().then(function () { state.syMsg = SYNC.err || 'This phone\'s data is now saved to GitHub.'; render(); }); },
+    syKeep: function () { state.syFound = null; SYNC.sha = ''; setupPair(); syncPush().then(function () { state.syMsg = SYNC.err || 'This phone\'s data is now saved to GitHub.'; render(); }); },
     mfOpen: function () { state.manual = true; state.mf = {}; state.mfErr = ''; render(); },
     mfCancel: function () { state.manual = false; state.mfErr = ''; render(); },
     mfSave: function () { mfSave(); },

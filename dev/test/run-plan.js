@@ -1,4 +1,4 @@
-// Training plan: switching from old-shaped data, restore, pairs, progression, deload, catch-up, cardio, checklist.
+// Pull / Push: one-time switch from both older data shapes, alternation, GitHub sync order, checklist, deload.
 const { JSDOM, VirtualConsole } = require('jsdom');
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +27,7 @@ function oldData(since) {
 }
 
 // now = fake "today" so weekdays are predictable
-async function boot(now, store) {
+async function boot(now, store, opts = {}) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => errors.push(String(e.detail || e.message)));
@@ -39,10 +39,11 @@ async function boot(now, store) {
       win.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } };
       win.localStorage.setItem('liftlog.v1', JSON.stringify(store));
       win.scrollTo = () => {};
+      if (opts.before) opts.before(win);
       win.eval(lib);
     },
   });
-  await sleep(80);
+  await sleep(opts.wait || 1100); // the switch waits for the start-up GitHub check
   const w = dom.window, d = w.document;
   const $ = (s) => d.querySelector(s), $$ = (s) => Array.from(d.querySelectorAll(s));
   const txt = () => $('#app').textContent;
@@ -56,79 +57,103 @@ async function boot(now, store) {
 }
 const at = (s) => new Date(s).getTime();
 
+const press = (t, el) => el.dispatchEvent(new t.w.MouseEvent('click', { bubbles: true }));
+const v1 = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'v1-plan.json'), 'utf8'));
+const names = (s, r) => r.items.map((i) => s.exercises[i.exId].name);
+const shape = (r) => r.items.map((i) => i.sets.length + 'x' + i.sets[0].reps + '-' + i.sets[0].repsMax).join(' ');
+const PULL = '4x6-8 4x5-6 3x6-8 3x8-10 3x10-12', PUSH = '4x4-5 3x6-8 3x5-6 3x5-5';
+
 (async () => {
   const mon = at('2026-12-07T08:00:00');
-  let t = await boot(mon, oldData(mon));
-  ok(/Switch to new plan/.test(t.txt()), 'old data offers the new plan');
-  t.act('planApply'); await sleep(50);
-  let s = t.db();
-  const R = s.routines, E = s.exercises;
-  ok(R.a.name === 'Push' && R.b.name === 'Pull' && R.c.name === 'Mix' && R.b.order === 1 && R.z.name === 'Holiday', 'old routines reused in Pull, Push, Mix order; others kept');
-  ok(R.b.items.length === 6 && R.a.items.length === 5 && R.c.items.length === 9, 'exercise counts');
-  ok(s.settings.plan.before.length === 3 && s.settings.plan.before[0].items.length === 1, 'old contents backed up');
-  ok(R.a.items[0].exId === 'bench-press' && E['bench-press'].note === 'keep me', 'existing bench keeps id and note');
-  ok(R.c.items[0].exId === 'hip-thrust-machine' && R.c.items[0].sets[0].kg === 60, 'hip thrust keeps history and weight');
-  ok(R.c.items[3].exId !== 'hanging-knee-raise', 'leg raise is not merged with knee raise');
-  ok(Object.keys(s.sessions).length === 1, 'history untouched');
-  ok(/Plan week 1/.test(t.txt()) && /0 of 12 this week|\d+ of 12 this week/.test(t.txt()), 'Today shows week 1 and checklist');
 
-  // checklist ticks
-  t.act('tick', { k: 'protein' }); ok(t.$('[data-k="protein"]').getAttribute('aria-pressed') === 'true', 'daily tick');
-  t.act('weekToggle'); t.act('tick', { k: 'weigh', day: String(at('2026-12-07T00:00:00')) });
-  ok(/1 of 12 this week/.test(t.txt()), 'weigh-in counts');
+  // 1. never switched to the old plan: 1 Push / 2 Pull / 3 Mix, with exercises under other names
+  const old = oldData(mon);
+  Object.assign(old.exercises, { rdl: { name: 'Romanian Deadlift', muscle: 'Legs' }, myLat: { name: 'Lat Pull Down (wide)', muscle: 'Back' }, dbr: { name: 'Dumbbell Romanian deadlift', muscle: 'Legs' } });
+  old.sessions.s2 = { routineId: 'b', routineName: '2 Pull', startedAt: mon - 5e8, finishedAt: mon - 5e8 + 1000, idx: 0, items: [{ exId: 'myLat', name: 'Lat Pull Down (wide)', muscle: 'Back', mode: 'reps', sets: done(4, 55, 8) }, { exId: 'rdl', name: 'Romanian Deadlift', muscle: 'Legs', mode: 'reps', sets: done(4, 70, 6) }] };
+  const sessionsBefore = JSON.stringify(old.sessions);
+  let t = await boot(mon, old);
+  let s = t.db(), R = s.routines;
+  ok(R.b.name === 'Pull' && R.a.name === 'Push' && !R.c && R.z.name === 'Holiday', 'Pull and Push reuse their routines, Mix removed, other routine kept');
+  ok(R.b.order === 1 && R.a.order === 2 && shape(R.b) === PULL && shape(R.a) === PUSH, 'order, exercises, sets and rep ranges ' + shape(R.b) + ' | ' + shape(R.a));
+  ok(R.b.items[0].exId === 'myLat' && R.b.items[0].sets[0].kg === 55, 'lat pulldown under another name is reused with its weight');
+  ok(R.b.items[1].exId === 'rdl' && R.b.items[1].sets[0].kg === 70, 'barbell RDL reused, dumbbell RDL not merged');
+  ok(R.a.items[0].exId === 'bench-press' && s.exercises['bench-press'].note === 'keep me', 'bench keeps id and note');
+  ok(names(s, R.b).join('|') === 'Lat Pull Down (wide)|Romanian Deadlift|Seated cable row|Back extension|Reverse fly machine', 'pull names ' + names(s, R.b).join('|'));
+  ok(JSON.stringify(s.sessions) === sessionsBefore, 'logged workouts are byte-for-byte unchanged');
+  ok(s.settings.plan.v === 2 && s.settings.plan.on === false && s.settings.plan.archive.map((r) => r.name).join() === '2 Pull,1 Push,3 Mix', 'replaced routines kept in archive; checklist stays off');
+  ok(t.$('.hero h2').textContent === 'Push', 'Pull was last, so Today suggests Push');
+  ok(!/Weekly checklist|Switch to new plan/.test(t.txt()), 'no checklist or offer forced on');
+  t.act('tab', { to: 'home' });
+  ok(t.$('.rcard.next .rname').textContent === 'Push' && /about 4\d min[\s\S]*about 4\d min/.test(t.txt()), 'Train marks Push, both about 40-45 min');
+  const again = await boot(mon, t.db());
+  ok(JSON.stringify(again.db()) === JSON.stringify(t.db()), 'second open changes nothing');
+  ok(!t.errors.length && !again.errors.length, 'no errors ' + t.errors.concat(again.errors).join(';'));
 
-  // walk logging
-  t.act('lgOpen', { k: 'walk' }); t.act('lgSave'); await sleep(30);
-  const walk = t.db().settings.acts.log[0];
-  ok(walk.t === 'walk' && walk.min === 20 && walk.rpe === 3 && walk.effort === 'easy', 'walk saved with effort');
-  ok(/2 of 12 this week/.test(t.txt()), 'walk counts');
-  t.act('lgOpen', { k: 'sprint' }); ok(/6 strides of 20 s/.test(t.txt()), 'week 1 sprint prescription');
-  t.act('lgSet', { v: 'bike4' }); t.act('lgSave'); await sleep(30);
-  ok(t.db().settings.acts.log.some((a) => a.kind === 'bike4' && a.reps === 4 && a.secs === 240), 'bike intervals saved');
+  // 2. already switched to the fixed-weekday plan (data produced by the previous version)
+  const prev = v1(); prev.settings.plan.days = { '2026-12-05': { protein: true } };
+  const prevSessions = JSON.stringify(prev.sessions);
+  t = await boot(mon, prev); s = t.db(); R = s.routines;
+  ok(R.b.name === 'Pull' && R.a.name === 'Push' && !R.c && shape(R.b) === PULL && shape(R.a) === PUSH, 'switched data becomes Pull + Push');
+  ok(R.a.items[0].exId === 'bench-press', 'bench still the same exercise');
+  ok(s.settings.plan.on === true && s.settings.plan.days['2026-12-05'].protein && s.settings.plan.before.length === 3 && s.settings.plan.archive.length === 3, 'checklist, ticks and older copies kept');
+  ok(JSON.stringify(s.sessions) === prevSessions && s.exercises['hip-thrust-machine'], 'history and exercises kept');
+  ok(/Weekly checklist/.test(t.txt()) && t.$('.hero h2').textContent === 'Pull', 'old Mix history does not count: Pull first');
 
-  // pairs on Mix + double progression on hip thrust
-  t.act('tab', { to: 'home' }); t.act('start', { id: 'c' });
-  ok(/Use 65 kg/.test(t.txt()), 'hip thrust suggests +5 kg');
-  ok(/leave 1–2 reps/i.test(t.txt()), 'heavy cue');
-  t.act('startEx'); t.act('mark', { j: 0, s: 'done' });
-  ok(t.$('h1.display').textContent === 'Chin-up', 'jumps to the pair partner');
-  const sess = () => Object.values(t.db().settings && t.db().sessions).find((x) => !x.finishedAt);
-  await sleep(20); ok(sess().restTotal === 60, 'pair rest is 60 s');
-  t.act('mark', { j: 0, s: 'done' });
-  ok(t.$('h1.display').textContent === 'Hip Thrust Machine', 'and back again');
-  ok(/Last time 60 kg x 8/.test(t.txt()), 'previous numbers on each set');
-  // Work through every set until Finish appears (it shows once no other exercise has sets left).
-  for (let n = 0; n < 120 && !t.$('[data-act="finishAsk"]'); n++) {
-    if (t.$('[data-act="startEx"]')) { t.act('startEx'); continue; }
-    const todo = t.$$('.set.st-todo [data-act="mark"][data-s="done"]')[0];
-    if (todo) todo.dispatchEvent(new t.w.MouseEvent('click', { bubbles: true })); else t.act('nextEx');
-  }
-  t.act('finishAsk'); t.act('finish');ok(/Log the walk|Share/.test(t.txt()), 'summary shown');
+  // alternation over two weeks, following the Mon / Wed / Fri pattern
+  const finishOne = async (day, base) => {
+    const x = await boot(at(day), base);
+    const name = x.$('.hero h2').textContent;
+    press(x, x.$('.hero [data-act="start"]'));
+    if (x.$('[data-act="startDeload"]')) x.act('startFull');
+    if (x.$('[data-act="startEx"]')) x.act('startEx');
+    x.act('mark', { j: 0, s: 'done' });
+    x.act('quitAsk'); x.act('pause'); x.act('tab', { to: 'today' }); x.act('resume');
+    if (x.$('[data-act="finishAsk"]')) x.act('finishAsk');
+    if (!x.$('[data-act="finish"]')) { for (let n = 0; n < 99 && !x.$('[data-act="finishAsk"]'); n++) { if (x.$('[data-act="startEx"]')) x.act('startEx'); const b = x.$('.set.st-todo [data-act="mark"][data-s="done"]'); if (b) press(x, b); else x.act('nextEx'); } x.act('finishAsk'); }
+    x.act('finish'); await sleep(60);
+    return { name, store: x.db(), x };
+  };
+  let store = t.db(), seq = [];
+  for (const day of ['2026-12-07', '2026-12-09', '2026-12-11', '2026-12-14', '2026-12-16', '2026-12-18']) { const r = await finishOne(day + 'T08:00:00', store); seq.push(r.name); store = r.store; }
+  ok(seq.join() === 'Pull,Push,Pull,Push,Pull,Push', 'two weeks alternate: ' + seq.join());
+  t = await boot(at('2026-12-19T08:00:00'), store);
+  ok(t.$('.hero h2').textContent === 'Pull', 'suggestion also shows on a non-lifting day');
+  t = await boot(at('2026-12-18T20:00:00'), store);
+  ok(/Push done ✓/.test(t.txt()) && /Next lift: Pull/.test(t.txt()), 'after lifting Today shows done and what is next');
 
-  // restore
-  t.act('go', { to: 'today' }); t.act('tab', { to: 'settings' }); t.act('planUndoAsk'); t.act('planUndo'); await sleep(40);
+  // checklist can be turned on from Settings
+  t = await boot(mon, oldData(mon)); t.act('tab', { to: 'settings' }); t.act('checklistOn'); await sleep(40); t.act('tab', { to: 'today' });
+  ok(/Weekly checklist/.test(t.txt()) && /0 of 12|\d+ of 12/.test(t.txt()), 'checklist turns on');
+
+  // week 5 deload still works
+  const dstore = v1(); dstore.settings.plan.start = at('2026-12-07T00:00:00'); dstore.sessions = {};
+  t = await boot(at('2027-01-04T08:00:00'), dstore);
+  ok(/week 5 · deload/.test(t.txt()), 'week 5 is a deload');
+  press(t, t.$('.hero [data-act="start"]')); t.act('startDeload'); await sleep(30);
+  ok(Object.values(t.db().sessions)[0].items[0].sets.length === 3, 'one fewer set');
+
+  // 3. GitHub copy is newer than the phone: pull first, then switch, then save; never overwrite the newer copy with old data
+  const phone = oldData(mon), cloud = oldData(mon);
+  cloud.sessions.s9 = { routineId: 'a', routineName: '1 Push', startedAt: mon - 1e8, finishedAt: mon - 1e8 + 5, idx: 0, items: [{ exId: 'bench-press', name: 'Barbell Bench Press', muscle: 'Chest', mode: 'reps', sets: done(3, 42.5, 6) }] };
+  const asBackup = (d) => ({ app: 'lift-log', version: 1, data: Object.fromEntries(Object.entries(d).map(([c, o]) => [c, Object.entries(o).map(([id, v]) => Object.assign({ id }, v))])) });
+  const puts = [];
+  t = await boot(mon, phone, { wait: 4200, before: (w) => {
+    w.localStorage.setItem('liftlog.sync', JSON.stringify({ repo: 'x/y', token: 't'.repeat(30) })); w.localStorage.setItem('liftlog.sync.sha', 'old');
+    w.fetch = async (u, o) => { if (o && o.method === 'PUT') { puts.push(JSON.parse(Buffer.from(JSON.parse(o.body).content, 'base64').toString())); return { ok: true, status: 200, json: async () => ({ content: { sha: 'n' + puts.length } }) }; }
+      return { ok: true, status: 200, json: async () => ({ sha: 'new', content: Buffer.from(JSON.stringify(asBackup(cloud))).toString('base64') }) }; };
+  } });
   s = t.db();
-  ok(s.routines.a.name === '1 Push' && s.routines.c.items.length === 1 && s.settings.plan.on === false, 'restore brings old routines back');
-  ok(Object.keys(s.sessions).length === 2, 'logged workout survives restore');
-  t.act('planApply'); await sleep(40); ok(t.db().routines.c.items.length === 9, 'can switch again');
-  ok(!t.errors.length, 'no errors ' + t.errors.join(';'));
-  const applied = t.db();
+  ok(s.sessions.s9 && s.settings.plan.v === 2 && !s.routines.c, 'cloud copy pulled, then switched');
+  const lastPut = puts[puts.length - 1];
+  ok(lastPut && lastPut.data.sessions.some((x) => x.id === 's9') && lastPut.data.routines.every((r) => r.name !== '3 Mix') && lastPut.data.settings.some((x) => x.id === 'plan' && x.v === 2), 'switched data saved back to GitHub with the newer workout in it');
 
-  // Tuesday after a missed Monday: Pull moves to Tuesday
-  applied.sessions = {}; applied.settings.plan.since = mon; applied.settings.plan.start = at('2026-12-07T00:00:00'); applied.settings.acts = { log: [] };
-  t = await boot(at('2026-12-08T08:00:00'), applied);
-  ok(/Pull · catch-up/.test(t.txt()) && /Easy bike/.test(t.txt()), 'missed Pull moves to Tuesday');
-  t = await boot(at('2026-12-09T08:00:00'), applied);
-  ok(!/catch-up/.test(t.txt()), 'no catch-up on a lift day');
+  // offline at start-up still switches
+  t = await boot(mon, oldData(mon), { before: (w) => { w.localStorage.setItem('liftlog.sync', JSON.stringify({ repo: 'x/y', token: 't'.repeat(30) })); w.fetch = async () => { throw new Error('offline'); }; } });
+  ok(t.db().settings.plan.v === 2, 'switches when offline');
+  // an empty phone is left empty, so a GitHub copy can be loaded into it
+  t = await boot(mon, {});
+  ok(!t.db().routines && !(t.db().settings || {}).plan, 'empty phone is not filled in');
 
-  // week 5 deload
-  t = await boot(at('2027-01-04T08:00:00'), applied);
-  ok(/Plan week 5 · deload/.test(t.txt()), 'week 5 is a deload');
-  t.act('start', { id: 'b' }); ok(/Deload week/.test(t.txt()), 'asks before deload');
-  t.act('startDeload'); await sleep(30);
-  const dl = Object.values(t.db().sessions)[0];
-  ok(dl.deload && dl.items[0].sets.length === 3 && dl.items[5].sets.length === 1, 'one fewer set');
-  ok(!t.errors.length, 'no errors ' + t.errors.join(';'));
   console.log(fail.length ? fail.length + ' FAILED' : 'ALL PASSED');
   process.exit(fail.length ? 1 : 0);
 })().catch((e) => { console.log(e.stack); process.exit(1); });
